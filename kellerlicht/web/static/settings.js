@@ -16,6 +16,21 @@
   }
   function say(text, cls) { message.textContent = text; message.className = "smsg " + (cls || ""); }
 
+  async function showLicense() {
+    let text;
+    try {
+      const r = await fetch("/static/LICENSE.txt");
+      if (!r.ok) throw new Error(r.status);
+      text = (await r.text()).replace(/\r/g, "").replace(/([^\n])\n(?!\n)/g, "$1 ");      // Absätze ohne feste Zeilenumbrüche
+    } catch (e) { say("Der Lizenztext ließ sich nicht laden.", "err"); return; }
+    const d = $("dialog"); d.textContent = "";
+    const box = el("pre", "upnotes license", text), actions = el("div", "actions");
+    const ok = el("button", "", "Schließen"); ok.addEventListener("click", closeDialog);
+    actions.append(ok);
+    d.append(el("h3", "", "Lizenz von KellerLicht"), box, actions);
+    $("modal").classList.remove("hidden");
+  }
+
   function card(title, hint, out) {
     const c = el("section", "scard"), head = el("div", "shead");
     head.append(el("h3", "", title));
@@ -120,6 +135,8 @@
       .forEach(([k, v]) => files.append(el("dt", "", k), el("dd", "", v)));
     c.append(files, el("p", "shint", "KellerLicht ist ein privates Hobbyprojekt und steht in keiner Verbindung zu MA Lighting. "
       + "grandMA3 und MA Lighting sind Marken der MA Lighting Technology GmbH und werden nur genannt, um die Kompatibilität zu beschreiben."));
+    const lic = el("button", "", "Lizenz anzeigen"); lic.addEventListener("click", showLicense);
+    c.append(el("p", "shint", "Lizenz: MIT mit Commons Clause, Copyright Citaro1000. Kostenlos nutzen, ändern und weitergeben ist erlaubt, verkaufen nicht."), lic);
 
     window.testUpdateCard(page.querySelector(".scards"));
 

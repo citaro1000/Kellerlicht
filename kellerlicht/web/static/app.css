@@ -31,6 +31,7 @@ header #updatebtn.new { color:var(--run); background:var(--go); border-color:var
 .updialog { display:flex; flex-direction:column; gap:8px; }
 .upnotes { margin:0; max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:12px var(--font);
            background:#050506; border:1px solid var(--line); padding:6px; }
+.upnotes.license { max-height:60vh; }
 .upinfo { color:var(--run); }
 .upwarn { color:var(--sel); }
 .uperr { color:var(--err); }

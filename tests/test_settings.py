@@ -2,6 +2,7 @@
 import asyncio
 import json
 import socket
+from pathlib import Path
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -141,3 +142,10 @@ def test_port_needs_restart_and_must_be_free(tmp_path):
         assert body["restart"] and load_config(path)["http_port"] == port
 
     run(tmp_path, test)
+
+
+def test_license_shown_in_settings_is_current():
+    """Die Oberfläche zeigt eine Kopie, weil die LICENSE im Hauptordner nicht in der EXE steckt."""
+    root = Path(__file__).parents[1]
+    shown = (root / "kellerlicht" / "web" / "static" / "LICENSE.txt").read_text(encoding="utf-8")
+    assert shown == (root / "LICENSE").read_text(encoding="utf-8")
