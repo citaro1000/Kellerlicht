@@ -6,13 +6,17 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
+from . import midicraft
+
 ELEMENT_KINDS = ("group", "preset", "macro", "command", "executor", "sequence", "speed", "label")
 VIEW_MAINS = ("fixtures", "macros", "pools", "playbacks", "sheet", "grid")   # dazu "layout:<n>"
 # Fenster, die jede Show mitbringt (werden bei älteren Shows einmalig ergänzt)
 BUILTIN_VIEWS = (("Fixtures", "fixtures"), ("Makros", "macros"), ("Pools", "pools"),
                  ("Playbacks", "playbacks"), ("Fixture Sheet", "sheet"), ("Selection Grid", "grid"))
 EXEC_FUNCTIONS = ("go", "goback", "off", "toggle", "temp", "flash", "swap", "top")
-MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command")
+MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster")
+MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster")     # für Fader, Potis und Encoder
+MIDI_VALUE_FUNCTIONS = ("master", "start")     # start: schaltet die Sequenz auch ein und bei 0 wieder aus
 # Bedienseite: was ein Element auslösen kann
 PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed"), "fader": ("sequence", "group", "grandmaster"),
                  "text": ("",), "color": ("preset",), "select": ("sequence",), "line": ("",), "rect": ("",)}
@@ -93,12 +97,14 @@ class MidiBinding:
             raise ValueError(f"Unbekannte MIDI-Funktion: {self.kind}")
         self.ref = str(self.ref).strip()
         self.label = str(self.label).strip()
-        if not self.ref:
+        if self.kind == "grandmaster":
+            self.ref = ""
+        elif not self.ref:
             raise ValueError("Bitte ein Objekt oder einen Befehl wählen")
-        pattern = {"command": r".+", "preset": r"\d+\.\d+"}.get(self.kind, r"\d+")
+        pattern = {"command": r".+", "preset": r"\d+\.\d+", "grandmaster": r""}.get(self.kind, r"\d+")
         if not re.fullmatch(pattern, self.ref):
             raise ValueError(f"Ungültiges Objekt: {self.ref}")
-        if self.function not in EXEC_FUNCTIONS:
+        if self.function not in EXEC_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
             raise ValueError(f"Unbekannte Executor-Funktion: {self.function}")
 
 
@@ -232,10 +238,22 @@ class Panel:
 
 
 def check_midi_key(key: str) -> str:
+    if midicraft.split_key(key):
+        return key
     m = re.fullmatch(r"(note|cc):(0|[1-9]\d{0,2})", key)
     if not m or int(m[2]) > 127:
         raise ValueError(f"Unbekannte MIDI-Taste: {key}")
     return key
+
+
+def check_midi_binding(key: str, binding: MidiBinding) -> None:
+    """Passt die Funktion zum Bedienelement? Fader regeln Helligkeiten, Tasten lösen etwas aus."""
+    fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster")
+                                                  or binding.function in MIDI_VALUE_FUNCTIONS)
+            if midicraft.is_value(key) else
+            binding.kind != "grandmaster" and binding.function in EXEC_FUNCTIONS)
+    if not fits:
+        raise ValueError("Diese Funktion passt nicht zu dem Bedienelement")
 
 
 def dump(obj) -> dict:

@@ -1,12 +1,16 @@
 "use strict";
-// MIDI-Fenster: gezeichnetes AKAI LPK25. Taste anklicken oder am Gerät drücken, dann eine Funktion zuweisen.
+// MIDI-Fenster: gezeichnetes AKAI LPK25 und die Midicraft-Pulte. Element anklicken oder am Gerät benutzen,
+// dann eine Funktion zuweisen.
 
 (() => {
   const page = $("midi");
   const KINDS = ["executor", "sequence", "macro", "group", "preset", "command"];
-  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz" });
+  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", grandmaster: "Grandmaster" });
+  const VALUE_KINDS = ["executor", "sequence", "group", "grandmaster"];      // Fader, Potis und Encoder
+  const VALUE_FN = { master: "Helligkeit", start: "Helligkeit mit Start" };
+  const PART = { b: "Taste", f: "Fader", p: "Poti", e: "Encoder" };
   const hasFunction = (kind) => kind === "executor" || kind === "sequence";
-  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", command: "#c58bff" };
+  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2" };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const KEYS = 25, LOWEST = 48;           // Grundstellung des LPK25: C3 bis C5
   const SUSTAIN = "cc:64";
@@ -15,17 +19,23 @@
                  "ORDER", "RAND", "", "OCT 0", "OCT 1", "OCT 2", "OCT 3", "", "PROG1", "PROG2", "PROG3", "PROG4"];
 
   let status = null, map = {}, octave = 0, selected = null, dirty = false;
+  let view = "lpk", models = {}, devices = [], pulte = {}, learn = null, values = {};    // view: lpk oder Pult
   const down = new Set();
-  let picture, form, list, badge, deviceSelect, enabled, octaveText, signal;
+  let picture, form, list, badge, deviceSelect, enabled, octaveText, signal, tabs, head, setup, body;
 
   const isOpen = () => !page.classList.contains("hidden");
   const noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
+  const pultOf = (key) => key.indexOf("/") > 0 ? key.split("/")[0] : "lpk";
+  const isValue = (key) => pultOf(key) !== "lpk" && key.split("/")[1][0] !== "b";
   const keyName = (key) => {
+    if (pultOf(key) !== "lpk") { const e = key.split("/")[1]; return PART[e[0]] + " " + e.slice(1); }
     const [kind, n] = key.split(":");
     return key === SUSTAIN ? "Sustain" : kind === "note" ? noteName(+n) : "Regler " + n;
   };
   function bindingText(b) {
     if (b.label) return b.label;
+    if (b.kind === "grandmaster") return "Grandmaster";
+    if (VALUE_FN[b.function]) return elementText({ kind: b.kind, ref: b.ref });
     // Name nur von der aktuellen Seite: der Executor gilt immer dort
     if (hasFunction(b.kind)) return `${elementText({ kind: b.kind, ref: b.ref })} ${FN_NAMES[b.function]}`;
     return elementText({ kind: b.kind, ref: b.ref });
@@ -49,7 +59,7 @@
     node.append(svg("title", {}, keyName(key) + ": " + (b ? KIND[b.kind] + " " + bindingText(b) : "frei")));
     node.addEventListener("click", () => select(key));
     node.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(key); picture.querySelector(`[data-key="${key}"]`).focus(); }
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(key); const n = picture.querySelector(`[data-key="${key}"]`); if (n) n.focus(); }
     });
     return node;
   }
@@ -90,7 +100,82 @@
     return g;
   }
 
+  // Text auf höchstens n Zeilen zu je w Zeichen verteilen
+  function lines(text, w, n) {
+    const out = [""];
+    text.split(/\s+/).forEach(word => {
+      const last = out[out.length - 1];
+      if (!last) out[out.length - 1] = word;
+      else if ((last + " " + word).length <= w) out[out.length - 1] = last + " " + word;
+      else out.push(word);
+    });
+    if (out.length > n) out.splice(n - 1, out.length, out.slice(n - 1).join(" "));
+    return out.map(l => cut(l, w));
+  }
+
+  // Neutrale Zeichnung im Hochformat: fünf Spalten, oben Anzeige und Menü-Encoder
+  const ROW = { b: 84, f: 330, p: 118, e: 118 }, CASE_H = 1000, TOP = 130, FADER = 232;
+  function drawPart(key, type, x, y) {
+    const b = map[key], cx = x + 42, g = pressable(svg("g", { class: "part " + type }), key);
+    if (b) g.classList.add("used");
+    const color = b ? COLOR[b.kind] : "#8a8a93";
+    g.append(svg("rect", { class: "hit", x, y, width: 84, height: ROW[type], fill: "transparent" }));
+    if (type === "b") {
+      g.append(svg("rect", { class: "body", x: x + 2, y: y + 2, width: 80, height: 76, rx: 10 }),
+               svg("rect", { class: "led", x: x + 7, y: y + 6, width: 70, height: 62, rx: 8, fill: color }));
+      const t = b ? lines(bindingText(b), 9, 3) : [key.split("/b")[1]];
+      t.forEach((l, i) => g.append(svg("text", { class: b ? "pfunc" : "pnum", x: cx, y: y + 42 + (i - (t.length - 1) / 2) * 17 }, l)));
+    } else if (type === "f") {
+      for (let i = 0; i <= 10; i++) g.append(svg("path", { class: "scale", d: `M${x + 12} ${y + 22 + i * FADER / 10} h34` }));
+      g.append(svg("rect", { class: "slot", x: x + 24, y: y + 10, width: 10, height: FADER + 24, rx: 5 }),
+               svg("rect", { class: "body cap", x: x + 9, y: y + 4, width: 40, height: 36, rx: 4 }),
+               svg("path", { class: "capline", d: `M${x + 9} ${y + 22} h40`, stroke: color }));
+      if (b) g.append(svg("text", { class: "pside", x: x + 66, y: y + 264, transform: `rotate(-90 ${x + 66} ${y + 264})`, dy: ".35em" },
+                          cut(bindingText(b), 25)));
+      else g.append(svg("text", { class: "pnum", x: x + 64, y: y + 264 }, key.split("/")[1].slice(1)));
+      g.append(svg("text", { class: "pval", x: x + 29, y: y + 296 }));
+    } else {
+      g.append(svg("circle", { class: "ring", cx, cy: y + 42, r: 33 }), svg("circle", { class: "body", cx, cy: y + 42, r: 26 }),
+               svg("path", { class: "hand", d: `M${cx} ${y + 36} v-18`, stroke: color }),
+               svg("text", { class: "plabel", x: cx, y: y + 94 }, b ? cut(bindingText(b), 11) : key.split("/")[1].slice(1)));
+      g.append(svg("text", { class: "pval", x: cx, y: y + 111 }));
+    }
+    g.dataset.x = x; g.dataset.y = y;
+    return g;
+  }
+  function placeValue(key) {
+    const g = picture && picture.querySelector(`[data-key="${key}"]`), v = values[key];
+    if (!g || !isValue(key)) return;
+    const part = v === undefined ? 0 : v / 127, type = key.split("/")[1][0];
+    g.querySelector(".pval").textContent = v === undefined ? "" : Math.round(part * 100) + " %";
+    if (type === "f") {
+      const move = `translate(0 ${(1 - part) * FADER})`;
+      g.querySelector(".cap").setAttribute("transform", move); g.querySelector(".capline").setAttribute("transform", move);
+    } else g.querySelector(".hand").setAttribute("transform", `rotate(${-135 + part * 270} ${+g.dataset.x + 42} ${+g.dataset.y + 42})`);
+  }
+  function drawPult() {
+    const m = models[view], name = view.toUpperCase();
+    if (!m) { picture.textContent = ""; return; }
+    const s = svg("svg", { viewBox: `0 0 500 ${CASE_H}`, class: "pult", role: "group", "aria-label": "Midicraft " + name });
+    s.append(svg("rect", { class: "case", x: 2, y: 2, width: 496, height: CASE_H - 4, rx: 30 }),
+             svg("text", { class: "model", x: 38, y: 80 }, name),
+             svg("rect", { class: "screen", x: 300, y: 42, width: 84, height: 48, rx: 4 }),
+             svg("text", { class: "stext", x: 342, y: 71 }, pulte[view] && pulte[view].channel ? "Kanal " + pulte[view].channel : "Menü"),
+             svg("circle", { class: "menu", cx: 428, cy: 66, r: 24 }));
+    const used = m.rows.reduce((a, t) => a + ROW[t], 0), gap = Math.min(70, (CASE_H - TOP - 30 - used) / (m.rows.length - 1));
+    let y = TOP + (CASE_H - TOP - 30 - used - gap * (m.rows.length - 1)) / 2;
+    const count = { b: 0, f: 0, p: 0, e: 0 };
+    m.rows.forEach(type => {
+      for (let i = 0; i < 5; i++) s.append(drawPart(`${view}/${type}${++count[type]}`, type, 40 + i * 84, y));
+      y += ROW[type] + gap;
+    });
+    picture.replaceChildren(s);
+    picture.querySelectorAll(".part:not(.b)").forEach(g => placeValue(g.dataset.key));
+    octaveText.textContent = ""; mark();
+  }
+
   function draw() {
+    if (view !== "lpk") { drawPult(); return; }
     const s = svg("svg", { viewBox: "0 0 1084 392", class: "lpk", role: "group", "aria-label": "AKAI LPK25" });
     s.append(svg("rect", { class: "case", x: 2, y: 2, width: 1080, height: 388, rx: 20 }),
              svg("text", { class: "model", x: 28, y: 62 }, "LPK25"),
@@ -119,6 +204,7 @@
     picture.querySelectorAll("[data-key]").forEach(n => {
       n.classList.toggle("sel", n.dataset.key === selected);
       n.classList.toggle("down", down.has(n.dataset.key));
+      n.classList.toggle("learn", !!learn && n.dataset.key === learn.pult + "/" + learn.element);
     });
   }
   function setOctave(o) { octave = Math.max(-4, Math.min(4, o)); draw(); }
@@ -131,34 +217,46 @@
   }
 
   // ---------------------------------------------------------------- Zuweisen
-  function select(key) { selected = key; dirty = false; showKey(key); mark(); buildForm(); }
+  function select(key) {
+    if (pultOf(key) !== view) show(pultOf(key));
+    selected = key; dirty = false; showKey(key); mark(); buildForm();
+  }
 
   function buildForm() {
     form.textContent = "";
     if (!selected) {
       form.append(el("h3", "", "Taste belegen"),
-                  el("p", "shint", "Taste im Bild anklicken oder am Keyboard drücken."));
+                  el("p", "shint", view === "lpk" ? "Taste im Bild anklicken oder am Keyboard drücken."
+                    : "Taste oder Regler im Bild anklicken oder am Pult benutzen."));
       return;
     }
-    const key = selected, cur = map[key], start = cur || { kind: "executor", ref: "", function: "go", label: "" };
-    form.append(el("h3", "", `Taste ${keyName(key)}`));
-    const kind = field(form, "Funktion", selectInput(KINDS.map(k => [k, KIND[k]]), start.kind));
+    const key = selected, cur = map[key], isReg = isValue(key),
+      start = cur || { kind: "executor", ref: "", function: isReg ? "master" : "go", label: "" };
+    form.append(el("h3", "", view === "lpk" ? `Taste ${keyName(key)}` : keyName(key)));
+    const kind = field(form, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
     const box = el("div", "mref"); form.append(box);
     let ref = () => "", fn = () => "go";
     const buildRef = () => {
-      box.textContent = ""; fn = () => "go";
+      box.textContent = ""; fn = () => isReg ? "master" : "go";
       const same = kind.value === start.kind;
       if (kind.value === "command") {
         const i = field(box, "Befehl", textInput(same ? start.ref : "", "z. B. Fixture 1 Thru 8 At Full"));
         ref = () => i.value.trim();
         return;
       }
+      if (kind.value === "grandmaster") { box.append(el("small", "", "Regelt die Helligkeit von allem.")); ref = () => ""; return; }
       const opts = refOptions(kind.value);
       if (same && start.ref && !opts.some(o => o[0] === start.ref)) opts.push([start.ref, start.ref + " (gibt es nicht)"]);
       if (!opts.length) { box.append(el("p", "shint", "Davon gibt es in der Show noch nichts.")); ref = () => ""; return; }
       const s = field(box, "Objekt", selectInput(opts, same && start.ref ? start.ref : opts[0][0]));
       ref = () => s.value;
-      if (hasFunction(kind.value)) {
+      if (isReg) {
+        if (!hasFunction(kind.value)) { box.append(el("small", "", "Begrenzt die Helligkeit aller Fixtures der Gruppe.")); return; }
+        const f = field(box, "Regelt", selectInput(Object.keys(VALUE_FN).map(x => [x, VALUE_FN[x]]), same ? start.function : "master"));
+        fn = () => f.value;
+        box.append(el("small", "", "Mit Start: Aufziehen schaltet die Sequenz ein, bei 0 geht sie aus."
+          + (kind.value === "executor" ? " Es gilt immer die aktuelle Seite." : "")));
+      } else if (hasFunction(kind.value)) {
         const f = field(box, "Beim Drücken", selectInput(ui.exec_functions.map(x => [x, FN_NAMES[x]]), same ? start.function : "go"));
         fn = () => f.value;
         box.append(el("small", "", "Temp: an, solange gedrückt. Flash: voll, solange gedrückt. Swap: wie Flash, alle anderen dunkel."
@@ -172,7 +270,7 @@
     const msg = el("div", "smsg err"); msg.setAttribute("role", "status");
     const bar = el("div", "row"), ok = el("button", "go", "Zuweisen");
     ok.addEventListener("click", async () => {
-      if (!ref()) { msg.textContent = kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen."; return; }
+      if (!ref() && kind.value !== "grandmaster") { msg.textContent = kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen."; return; }
       ok.disabled = true;
       try {
         const j = await api("PUT", "/api/midi/map/" + key, { kind: kind.value, ref: ref(), function: fn(), label: label.value.trim() });
@@ -182,7 +280,11 @@
       finally { ok.disabled = false; }
     });
     bar.append(ok);
-    if (cur) {
+    if (cur && isReg) {
+      const del = el("button", "danger", "Entfernen");
+      del.addEventListener("click", () => remove(key));
+      bar.append(del);
+    } else if (cur) {
       const tryIt = el("button", "", "Ausprobieren");
       tryIt.title = "Wirkt wie ein Druck auf die Taste, solange gehalten";
       const press = (d) => send({ midi_key: { key, down: d } });
@@ -193,60 +295,150 @@
       bar.append(tryIt, del);
     }
     form.append(bar, msg);
+    const p = pulte[view];
+    if (!p) return;
+    const el0 = key.split("/")[1], sig = p.signals[el0], row = el("div", "row msig");
+    const teach = el("button", "", "Anlernen"); teach.disabled = !p.enabled;
+    teach.title = p.enabled ? "Danach dieses Bedienelement am Pult benutzen" : "Zuerst „Angeschlossen“ einschalten";
+    teach.addEventListener("click", () => startLearn(el0));
+    row.append(el("span", "", "Signal: " + (sig ? sig.replace("note:", "Note ").replace("cc:", "CC ") : "noch nicht angelernt")), teach);
+    form.append(row);
   }
   const remove = async (key) => { dirty = false; await api("DELETE", "/api/midi/map/" + key); };
 
   function buildList() {
     list.textContent = "";
-    const keys = Object.keys(map).sort((a, b) => a.split(":")[0].localeCompare(b.split(":")[0]) || a.split(":")[1] - b.split(":")[1]);
-    list.append(el("h3", "", "Belegte Tasten"));
+    const part = (k) => /^(.*?)(\d+)$/.exec(k);
+    const keys = Object.keys(map).filter(k => pultOf(k) === view)
+      .sort((a, b) => part(a)[1].localeCompare(part(b)[1]) || part(a)[2] - part(b)[2]);
+    list.append(el("h3", "", view === "lpk" ? "Belegte Tasten" : "Belegung"));
     if (!keys.length) list.append(el("p", "shint", "Noch keine. Die Belegung wird mit der Show gespeichert."));
     keys.forEach(key => {
       const b = map[key], row = el("button", "mrow");
       const dot = el("i"); dot.style.background = COLOR[b.kind];
-      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", KIND[b.kind]));
+      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
       row.addEventListener("click", () => select(key));
       list.append(row);
     });
   }
 
+  // ---------------------------------------------------------------- Pult einrichten
+  const pultApi = async (method, path, data) => {
+    try { const j = await api(method, "/api/midi/" + path, data); return j.ok ? "" : j.msg || "Fehlgeschlagen"; }
+    catch (e) { return "Keine Verbindung zu KellerLicht"; }
+  };
+  async function startLearn(what) {
+    const error = await pultApi("POST", `pult/${view}/learn`, { what });
+    if (error) setup.querySelector(".smsg").textContent = error;
+  }
+  function buildSetup() {
+    setup.textContent = "";
+    const p = pulte[view], m = models[view];
+    if (view === "lpk" || !p || !m) return;
+    const row = el("div", "msetrow"), msg = el("div", "smsg err"); msg.setAttribute("role", "status");
+    const check = (text, on) => {
+      const l = el("label", "stoggle"), i = el("input"); i.type = "checkbox"; i.checked = on;
+      l.append(i, el("span", "", text)); row.append(l); return i;
+    };
+    const on = check("Angeschlossen", p.enabled);
+    const opts = [["auto", "Automatisch (Midicraft)"], ...devices.map(n => [n, n])];
+    if (!opts.some(o => o[0] === p.device)) opts.push([p.device, p.device + " (nicht gefunden)"]);
+    const device = selectInput(opts, p.device); device.setAttribute("aria-label", "MIDI-Gerät");
+    const channels = [["0", "Jeder Kanal"]];
+    for (let i = 1; i <= 16; i++) channels.push([String(i), "Kanal " + i]);
+    const channel = selectInput(channels, String(p.channel)); channel.setAttribute("aria-label", "MIDI-Kanal");
+    row.append(device, channel);
+    const leds = check("LEDs", p.leds); leds.parentNode.title = "Tasten leuchten am Pult in der Farbe ihrer Funktion, hell wenn aktiv";
+    [on, device, channel, leds].forEach(i => i.addEventListener("change", async () => {
+      msg.textContent = await pultApi("PUT", "pult/" + view, { enabled: on.checked, device: device.value, channel: +channel.value, leds: leds.checked });
+    }));
+    const button = (text, title, run) => {
+      const b = el("button", "", text); b.title = title; b.disabled = !p.enabled; b.addEventListener("click", run); row.append(b);
+    };
+    if (m.setup) button("Einrichten", "Eine Taste am Pult drücken: erkennt Kanal und Notenbereich", () => startLearn("setup"));
+    button("Alle anlernen", "Alle Tasten und Regler der Reihe nach am Pult benutzen", () => startLearn("all"));
+    if (Object.keys(p.map).length || p.offset) {
+      button("Zurücksetzen", "Angelernte Signale vergessen", async () => { msg.textContent = await pultApi("DELETE", `pult/${view}/signals`); });
+    }
+    setup.append(row);
+    if (learn && learn.pult === view) {
+      const box = el("div", "mlearn"), name = keyName(view + "/" + learn.element);
+      box.setAttribute("role", "status");
+      box.append(el("b", "", (learn.element[0] === "b" ? "Jetzt am Pult drücken: " : "Jetzt am Pult bewegen: ") + name),
+                 el("span", "", "Im Bild hervorgehoben." + (learn.left > 1 ? ` Noch ${learn.left}.` : "") + (learn.text ? " " + learn.text : "")));
+      const stop = el("button", "", "Abbrechen"); stop.addEventListener("click", () => pultApi("DELETE", "learn"));
+      box.append(stop); setup.append(box);
+    } else if (p.enabled && !Object.keys(p.signals).length) {
+      setup.append(el("p", "shint", "Für dieses Pult ist keine Werksbelegung bekannt. Bitte einmal „Alle anlernen“."
+        + (m.rows.indexOf("e") >= 0 ? " Die Encoder dafür am Pult auf absolute Werte stellen." : "")));
+    }
+    if (p.warn) setup.append(el("p", "mwarn", p.warn));
+    setup.append(msg);
+  }
+
   // ---------------------------------------------------------------- Fenster
+  function show(v) {
+    view = v; selected = null; dirty = false;
+    page.classList.toggle("pultview", v !== "lpk");
+    buildTabs(); buildSetup(); draw(); buildForm(); buildList(); renderStatus();
+  }
+  function buildTabs() {
+    tabs.textContent = "";
+    ["lpk", ...Object.keys(models)].forEach(v => {
+      const s = v === "lpk" ? status : pulte[v] && pulte[v].enabled ? pulte[v] : null;
+      const b = el("button", (v === view ? "cur" : "") + (s ? (s.ok ? " ok" : v === "lpk" && deviceSelect.value === "auto" ? "" : " err") : ""), v === "lpk" ? "LPK25" : v.toUpperCase());
+      b.setAttribute("aria-pressed", String(v === view));
+      b.addEventListener("click", () => show(v)); tabs.append(b);
+    });
+  }
   function build() {
     page.textContent = "";
-    const head = el("div", "stitle mhead");
+    const top = el("div", "stitle mhead");
     badge = el("span", "sbadge");
+    head = el("span", "mkbd");
     const l = el("label", "stoggle"); enabled = el("input"); enabled.type = "checkbox"; enabled.disabled = true;
     l.append(enabled, el("span", "", "MIDI-Eingang"));
     deviceSelect = el("select"); deviceSelect.setAttribute("aria-label", "MIDI-Gerät"); deviceSelect.disabled = true;
+    head.append(l, deviceSelect);
     const scan = el("button", "", "Neu suchen"); scan.addEventListener("click", loadDevices);
     const x = el("button", "mclose", "Schließen"); x.addEventListener("click", close);
-    head.append(el("h2", "", "MIDI-Mapping"), l, deviceSelect, scan, badge, x);
+    top.append(el("h2", "", "MIDI-Mapping"), head, scan, badge, x);
     [enabled, deviceSelect].forEach(i => i.addEventListener("change", async () => {
       fillDevices(await api("PUT", "/api/midi", { enabled: enabled.checked, device: deviceSelect.value }));
     }));
+    tabs = el("div", "mtabs"); setup = el("div", "msetup"); body = el("div", "mbody");
     picture = el("div", "mpic");
     octaveText = el("span"); signal = el("span");
     const info = el("div", "minfo"); info.append(octaveText, signal);
+    const left = el("div", "mleft"); left.append(picture, info);
     const cols = el("div", "mcols"); form = el("section", "scard mform"); list = el("section", "scard mlist");
     cols.append(form, list);
-    page.append(head, picture, info, cols);
-    draw(); buildForm(); buildList(); renderStatus(); loadDevices();
+    body.append(left, cols);
+    page.append(top, tabs, setup, body);
+    show(view); loadDevices();
   }
   function fillDevices(d) {
     if (!d.ok) return;
+    const fresh = !Object.keys(models).length;
+    models = d.models; devices = d.devices; values = d.values;
     const opts = [["auto", "Automatisch (AKAI LPK25)"], ...d.devices.map(n => [n, n])];
     if (!opts.some(o => o[0] === d.device)) opts.push([d.device, d.device + " (nicht gefunden)"]);
     deviceSelect.replaceChildren(...selectInput(opts).children);
     deviceSelect.value = d.device; enabled.checked = d.enabled;
     deviceSelect.disabled = enabled.disabled = false;
+    buildTabs(); buildSetup();
+    if (fresh || view !== "lpk") draw();
   }
   async function loadDevices() { try { fillDevices(await api("GET", "/api/midi")); } catch (e) { /* Verbindung fehlt, steht oben */ } }
   function renderStatus() {
-    $("midibtn").classList.toggle("ok", !!status && status.ok);
-    $("midibtn").title = "Tasten eines MIDI-Keyboards belegen\n" + (status ? status.text : "MIDI-Eingang ist aus");
+    const active = Object.keys(pulte).filter(v => pulte[v].enabled);
+    $("midibtn").classList.toggle("ok", !!status && status.ok || active.some(v => pulte[v].ok));
+    $("midibtn").title = "Tasten eines MIDI-Keyboards oder Pults belegen\n" + (status ? status.text : "MIDI-Eingang ist aus")
+      + active.map(v => "\n" + v.toUpperCase() + ": " + pulte[v].text).join("");
     if (!badge) return;
-    badge.textContent = status ? (status.ok ? "verbunden: " + status.text : status.text) : "aus";
-    badge.className = "sbadge " + (status ? (status.ok ? "ok" : "err") : "");
+    const s = view === "lpk" ? status : pulte[view] && pulte[view].enabled ? pulte[view] : null;
+    badge.textContent = s ? (s.ok ? "verbunden: " + s.text : s.text) : "aus";
+    badge.className = "sbadge " + (s ? (s.ok ? "ok" : "err") : "");
   }
   function close() { page.classList.add("hidden"); $("midibtn").focus(); }
   $("midibtn").addEventListener("click", () => {
@@ -258,7 +450,21 @@
   // Nachrichten vom Server, weitergereicht von app.js
   window.addEventListener("kl-midi", (ev) => {
     const m = ev.detail;
-    if (m.type === "midi") { status = m.midi; renderStatus(); }
+    if (m.type === "midi") {
+      const old = learn;
+      status = m.midi; pulte = m.pulte; learn = m.learn; renderStatus();
+      if (!isOpen() || !tabs) return;
+      buildTabs(); buildSetup(); mark();
+      if (view !== "lpk") { draw(); if (!dirty) buildForm(); }
+      if (learn && !old) signal.textContent = "";
+    } else if (m.type === "midi_signal") {
+      if (isOpen()) signal.textContent = `Nicht zugeordnet: ${m.text}`;
+    } else if (m.type === "midi_value") {
+      values[m.key] = m.value;
+      if (!isOpen()) return;
+      if (m.key !== selected && !dirty && !learn) select(m.key);
+      placeValue(m.key);
+    }
     else if (m.type === "ui") {
       map = m.ui.midi || {};
       if (isOpen()) { draw(); buildList(); if (!dirty) buildForm(); }
@@ -266,7 +472,7 @@
       if (m.down) down.add(m.key); else down.delete(m.key);
       if (!isOpen()) return;
       if (m.down) {
-        signal.textContent = `Zuletzt gedrückt: ${keyName(m.key)} (${m.key.replace("note:", "Note ").replace("cc:", "CC ")})`;
+        signal.textContent = `Zuletzt gedrückt: ${keyName(m.key)}${pultOf(m.key) === "lpk" ? " (" + m.key.replace("note:", "Note ").replace("cc:", "CC ") + ")" : " am " + pultOf(m.key).toUpperCase()}`;
         // eine angefangene Eingabe nicht durch Spielen am Keyboard verwerfen
         if (m.key !== selected && !dirty) select(m.key); else showKey(m.key);
       }
