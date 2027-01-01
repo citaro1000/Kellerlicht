@@ -1,0 +1,71 @@
+/* Elemente der Bedienseite. Gilt für die Seite selbst und für den Designer, damit beide gleich aussehen.
+   Schwarze Fläche, graue Tasten wie an einem Pult. Farbe kommt nur vom Licht: als Lämpchen, solange eine Taste aus ist,
+   und auf der ganzen Taste, sobald sie an ist. */
+@font-face { font-family:Barlow; font-weight:500; font-display:swap;
+             src:url("fonts/barlow-500.woff2") format("woff2"), url("fonts/barlow-500.woff") format("woff"); }
+@font-face { font-family:Barlow; font-weight:600; font-display:swap;
+             src:url("fonts/barlow-600.woff2") format("woff2"), url("fonts/barlow-600.woff") format("woff"); }
+.pstage { position:relative; -webkit-transform-origin:0 0; transform-origin:0 0; background:#000; color:#f2f2f2; overflow:hidden;
+          font-family:Barlow,"Helvetica Neue",Roboto,"Segoe UI",Arial,sans-serif;
+          font-stretch:normal; line-height:1.1; user-select:none; -webkit-user-select:none; }
+.pe { z-index:1; -webkit-appearance:none; appearance:none; position:absolute; margin:0; padding:0; border:0; min-width:0; box-sizing:border-box; font-family:inherit; font-weight:600;
+      line-height:inherit; color:inherit; -webkit-tap-highlight-color:transparent; }
+.pe .plabel { white-space:pre-line; word-wrap:break-word; overflow-wrap:anywhere; overflow:hidden; max-width:100%; max-height:100%; padding-bottom:.12em; }
+.pe .pval { font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+/* Taste: Name unten links, Lämpchen oben rechts. Absolut gesetzt, weil altes Safari in Tasten kein Flexbox kann. */
+.pe-button { background:#2a2a2a; color:#f2f2f2; border-radius:6px; text-align:left; touch-action:none; cursor:pointer; }
+.pe-button .plabel { position:absolute; left:20px; right:20px; bottom:12px; max-width:none; max-height:80%; max-height:calc(100% - 32px); }
+.pe-button .pval { position:absolute; left:20px; top:16px; }
+.pe-button.low .pval { left:auto; right:20px; top:auto; bottom:16px; }
+.pe-button.low.tempo .plabel { padding-right:4.2em; }
+.pe-button:after { content:""; position:absolute; right:16px; top:16px; width:34px; height:8px; border-radius:2px; background:#777; background:var(--idle, #777); }
+.pe-button.low:after { top:10px; }
+.pe-button.on, .pe-button.beat { background:#e8e8e8; background:var(--c, #e8e8e8); color:#000; color:var(--ink, #000); }
+.pe-button.on:after, .pe-button.beat:after { visibility:hidden; }
+.pe-button.down { box-shadow:inset 0 0 0 6px #f2f2f2; }
+
+.pe-fader { display:-webkit-flex; display:flex; -webkit-flex-direction:column; flex-direction:column; -webkit-align-items:stretch; align-items:stretch; touch-action:none; cursor:pointer; }
+.pe-fader .plabel { -webkit-flex:none; flex:none; max-height:45%; }
+.pe-fader > .ptrack, .pe-fader > .ptrack + .plabel { margin-top:12px; }          /* statt gap: das kennt Safari erst ab 14.1 */
+.pe-fader .ptrack { position:relative; -webkit-flex:1; flex:1; min-height:0; border-radius:6px; overflow:hidden; background:#2a2a2a; box-sizing:border-box; }
+.pe-fader .pfill { position:absolute; left:0; right:0; bottom:0; height:0; background:#777; background:var(--idle, #777); border-top:8px solid #f2f2f2;
+                   box-sizing:border-box; min-height:8px; }
+.pe-fader.wide .plabel { max-height:60%; padding-right:4.5em; }          /* Name und Spur untereinander, der Wert oben rechts */
+.pe-fader.wide .pval { position:absolute; right:0; top:0; margin:0; }
+.pe-fader.wide .pfill { top:0; right:auto; width:0; height:auto; min-height:0; min-width:8px; border-top:0; border-right:8px solid #f2f2f2; }
+
+/* Farbfeld: waagerecht der Farbton, nach unten heller bis Weiß */
+.pe-color { display:-webkit-flex; display:flex; -webkit-flex-direction:column; flex-direction:column; touch-action:none; cursor:pointer; }
+.pe-color .plabel { -webkit-flex:none; flex:none; max-height:40%; }
+.pe-color .pfield { margin-top:12px; position:relative; overflow:hidden; -webkit-flex:1; flex:1; min-height:0; border-radius:6px; box-sizing:border-box;
+                    background:linear-gradient(to bottom, rgba(255,255,255,0), #fff) no-repeat,
+                               linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) no-repeat; }
+.pe-color .pthumb { position:absolute; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; border:6px solid #000;
+                    box-shadow:0 0 0 3px #f2f2f2; box-sizing:border-box; pointer-events:none; }
+
+/* Dropdown: Name darüber, das Feld leuchtet wie eine Taste, solange die Sequenz läuft */
+.pe-select { display:-webkit-flex; display:flex; -webkit-flex-direction:column; flex-direction:column; }
+.pe-select .plabel { -webkit-flex:none; flex:none; max-height:40%; }
+.pe-select .pbox { margin-top:12px; position:relative; -webkit-flex:1; flex:1; min-height:0; border-radius:6px; background:#2a2a2a; color:#f2f2f2; }
+.pe-select .pbox:after { content:""; position:absolute; right:24px; top:50%; margin-top:-6px; border:12px solid transparent; border-bottom-width:0;
+                         border-top-color:currentColor; pointer-events:none; }
+.pe-select .pselect { position:absolute; left:0; top:0; width:100%; height:100%; margin:0; padding:0 64px 0 20px; border:0; border-radius:6px; box-sizing:border-box;
+                      -webkit-appearance:none; -moz-appearance:none; appearance:none; background:transparent; color:inherit; font:inherit; line-height:normal;
+                      text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; opacity:1; }
+/* Farben der Cues, solange das Feld aus ist. An leuchtet es ganz in der Farbe der laufenden Cue. */
+.pe-select .pcolors { position:absolute; left:20px; right:20px; bottom:10px; height:8px; border-radius:2px; pointer-events:none; }
+.pe-select.on .pcolors { visibility:hidden; }
+.pe-select span.pselect { display:-webkit-flex; display:flex; -webkit-align-items:center; align-items:center; cursor:inherit; }
+.pe-select option { background:#2a2a2a; color:#f2f2f2; }
+.pe-select.on .pbox { background:#e8e8e8; background:var(--c, #e8e8e8); color:#000; color:var(--ink, #000); }
+.pe-select.on .pbox:after { border-top-color:#000; border-top-color:var(--ink, #000); }     /* altes WebKit zieht currentColor nicht nach */
+.pe-select .pselect:focus { outline:0; box-shadow:inset 0 0 0 4px #f2f2f2; }
+
+.pe-text { display:-webkit-flex; display:flex; -webkit-align-items:center; align-items:center; }
+.pe-text .plabel { width:100%; }
+/* Linie und Rechteck: immer hinter den anderen Elementen und für Finger durchlässig */
+.pe-line, .pe-rect { z-index:0; pointer-events:none; }
+.pe-rect { border-radius:10px; }
+.pe-line .pbar { position:absolute; }
+.pe.off { opacity:.4; }

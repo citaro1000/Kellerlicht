@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Licht</title>
+<link rel="stylesheet" href="/static/panel-view.css">
+<link rel="stylesheet" href="/static/panel.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Licht</h1>
+  <div id="tabbar" hidden><nav id="tabs" aria-label="Seiten"></nav></div>
+  <button id="helpbtn" aria-expanded="false" aria-controls="help">Hilfe</button>
+</header>
+<div id="warnings" role="alert"></div>
+<div id="fault" class="warning" role="alert" hidden></div>
+<script>
+// Steht vor allem anderen, damit auch ein Browser, der die Skripte nicht versteht, etwas anzeigt.
+window.onerror = function (text, file, line) {
+  var box = document.getElementById("fault");
+  box.textContent = "Diese Seite läuft in diesem Browser nicht richtig. Bitte schick der Person, die das Licht betreut, ein Foto davon: "
+    + text + (file ? " (" + String(file).split("/").pop() + ":" + line + ")" : "") + ", " + deviceInfo();
+  box.removeAttribute("hidden");
+};
+function deviceInfo() {
+  return "KellerLicht " + (window.PANEL ? PANEL.page.version : "?") + ", " + window.innerWidth + "×" + window.innerHeight + ", " + navigator.userAgent;
+}
+window.PANEL = /*DATEN*/null;
+// Wächter: Sind nach 4 Sekunden keine Elemente zu sehen, obwohl es welche gibt, sagt die Seite das.
+setTimeout(function () {
+  var n = document.querySelectorAll(".pe"), all = 0, seen = 0, i, r;
+  if (!window.PANEL || !document.getElementById("fault").hasAttribute("hidden")) return;
+  for (i = 0; i < PANEL.page.pages.length; i++) all += PANEL.page.pages[i].elements.length;
+  for (i = 0; i < n.length; i++) {
+    r = n[i].getBoundingClientRect();
+    if (r.width > 4 && r.height > 4 && r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight) seen++;
+  }
+  if (all && n.length && !seen || all && !document.getElementById("stage").hasAttribute("data-ready"))
+    window.onerror("Keine Tasten sichtbar, " + n.length + " von " + all + " gezeichnet", "", 0);
+}, 4000);
+</script>
+<section id="help" hidden>
+  <div id="helptext"></div>
+  <p id="device"></p>
+  <button id="helpclose">Verstanden</button>
+</section>
+<main id="area"><div id="stage" class="pstage"></div><p id="empty" hidden></p></main>
+<div id="toast" role="status" hidden></div>
+<noscript><p class="warning">Für die Bedienung muss JavaScript im Browser eingeschaltet sein.</p></noscript>
+<script src="/static/panel-view.js"></script>
+<script src="/static/panel.js"></script>
+</body>
+</html>

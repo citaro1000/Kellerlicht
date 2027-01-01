@@ -1,0 +1,120 @@
+/* Ersatz für alte Tablet-Browser (ab iOS 10.3 und Chrome 57). Wird als letzte CSS-Datei geladen.
+   Alles steht hinter @supports oder .no-flexgap (setzt compat.js), aktuelle Browser bleiben unberührt. */
+
+/* ------------------------------------------------------------- Abstände in Grids */
+@supports not (gap:1px) {
+  .pool, .fixtures, .layout, .macros, .striptiles, .feattabs, .pooltiles { grid-gap:2px; }
+  #execs, .playbacks { grid-gap:3px; }
+  .dialog .two { grid-gap:6px; }
+  .scard .two, .scards, .mcols { grid-gap:8px; }
+  .urow, .shows > div[style*="grid"] { grid-gap:4px; }
+  .sfiles { grid-gap:3px 10px; }
+  .enc { grid-column-gap:6px; }
+}
+
+/* ------------------------------------------------------------- Abstände in Flexboxen */
+/* eine Zeile */
+.no-flexgap header > * + * { margin-left:12px; }
+.no-flexgap header > #selinfo { margin-left:auto; padding-left:12px; }
+.no-flexgap .cues div > * + *, .no-flexgap .layouthead > * + *, .no-flexgap .rlink > * + * { margin-left:8px; }
+.no-flexgap #execbar > * + *, .no-flexgap .encoders > * + *, .no-flexgap .gtool > * + * { margin-left:3px; }
+.no-flexgap .strip > * + *, .no-flexgap .poolrow > * + * { margin-left:2px; }
+.no-flexgap .encrow > * + * { margin-left:4px; }
+.no-flexgap .shead > * + * { margin-left:10px; }
+.no-flexgap .actions > * + *, .no-flexgap .sbar > * + *, .no-flexgap .peerhead > * + * { margin-left:6px; }
+
+/* untereinander */
+.no-flexgap .updialog > * + *, .no-flexgap .dialog > * + * { margin-top:8px; }
+.no-flexgap aside > * + *, .no-flexgap .selgridwrap > * + *, .no-flexgap .shows > * + * { margin-top:6px; }
+.no-flexgap .shows > h4 { margin-top:16px; }
+.no-flexgap .dialog .actions { margin-top:12px; }
+.no-flexgap .pagesel > * + * { margin-top:3px; }
+.no-flexgap .ex > * + * + *, .no-flexgap .pb > * + * { margin-top:2px; }   /* das erste Kind von .ex schwebt (⚙) */
+.no-flexgap .ex > input { margin-top:4px; }
+.no-flexgap #viewbar > * + *, .no-flexgap .pools > * + *, .no-flexgap #encbar .gm > input { margin-top:2px; }
+.no-flexgap #encbar .gm > b { margin-top:-2px; }
+.no-flexgap .ubox > * + * { margin-top:4px; }
+.no-flexgap .mref > * + *, .no-flexgap .scard > * + * { margin-top:10px; }
+.no-flexgap .scard > .shint { margin-top:6px; }
+.no-flexgap .scard > .rtext, .no-flexgap .mform > .shint { margin-top:10px; }
+.no-flexgap .mlist > * + * { margin-top:3px; }
+.no-flexgap .dialog label > *, .no-flexgap .scard label > * { margin-top:3px; }   /* davor steht nur Text */
+.no-flexgap .scard label.stoggle > * { margin-top:0; }
+.no-flexgap .scard label.stoggle > * + * { margin-left:8px; }
+.no-flexgap .mhead .stoggle > * + * { margin-left:6px; }
+
+/* mit Umbruch: Abstand rechts und unten, margin-left:auto bleibt erhalten */
+.no-flexgap .row > * { margin-right:3px; margin-bottom:3px; }
+.no-flexgap .keys > * { margin-right:2px; margin-bottom:2px; }
+.no-flexgap .swatches > *, .no-flexgap .gridtools > *, .no-flexgap .showrow > *, .no-flexgap .targets > * { margin-right:4px; margin-bottom:4px; }
+.no-flexgap .showrow > .targets { margin-right:0; margin-bottom:0; }
+.no-flexgap .shows .bar > * { margin-right:6px; margin-bottom:6px; }
+.no-flexgap .mhead > * { margin-right:10px; margin-bottom:4px; }
+.no-flexgap .mhead > h2 { margin-right:18px; }
+.no-flexgap .minfo > * { margin-right:12px; }
+
+/* ------------------------------------------------------------- Lage und Größe */
+@supports not (inset:0) {
+  .modal { top:0; right:0; bottom:0; left:0; }
+  .settings { top:28px; right:0; bottom:0; left:0; }
+  .enc .knob i { top:5px; right:5px; bottom:5px; left:5px; }
+  /* Ein <button> kann in diesen Browsern kein Grid sein */
+  .mrow { display:block; }
+  .mrow i, .mrow b { display:inline-block; vertical-align:middle; margin-right:8px; }
+  .mrow b { width:56px; }
+  .mrow small { float:right; margin-left:8px; }
+}
+@supports not (width:min(1px, 2px)) {
+  .dialog { width:440px; max-width:92vw; }
+  .scards { grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); }
+  .mcols { grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }
+  @media (max-width:370px) { .scards, .mcols { grid-template-columns:1fr; } }
+}
+@supports not (height:100dvh) {   /* 100vh reicht auf iOS hinter die Browserleiste */
+  html, body { height:100%; }
+}
+@supports not (position:sticky) {
+  table.sheet th, .sbar, .runhead { position:-webkit-sticky; }
+}
+@supports not (overflow-wrap:anywhere) {
+  .upnotes, .sbadge, .sfiles dd, .showrow .what b, .mrow span, .scard .rtext, .rlink a { word-break:break-word; }
+}
+
+/* ------------------------------------------------------------- Farben */
+/* color-mix() mit var() fällt sonst auf durchsichtig zurück. Ein dunkler Schleier über der Farbe ergibt dieselbe Mischung. */
+@supports not (color:color-mix(in srgb, red 50%, blue)) {
+  .ptile.colored { background:linear-gradient(rgba(12,12,13,.72), rgba(12,12,13,.72)), var(--c); border-color:var(--c); }
+  .ptile.colored .pno { color:#ddd; }
+  .ex.colored .lbl, .pb.colored .pbhead { background:linear-gradient(rgba(12,12,13,.55), rgba(12,12,13,.55)), var(--c); }
+  .tile.colored { background:linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), var(--c); border-color:var(--c); }
+  .tile.colored small { color:#ddd; }
+}
+/* Encoder: der Ring füllt sich von unten nach oben statt im Kreis */
+@supports not (background:conic-gradient(red, blue)) {
+  .enc .knob { background:linear-gradient(to top, var(--accent) calc(var(--v) * 1%), #2a2a30 0); }
+  .enc.prog .knob { background:linear-gradient(to top, #ff4646 calc(var(--v) * 1%), #2a2a30 0); }
+}
+/* Steht in midi.css in einer Liste mit :focus-visible, die alte Browser ganz verwerfen */
+.lpk .sel .body { stroke:#e08e00; stroke-width:4; }
+
+/* ------------------------------------------------------------- Bedienung per Finger */
+/* Senkrechte Fader über writing-mode: Chrome 119, Safari 17.4. Direkt prüfbar ist das nicht, light-dark() kam zur selben Zeit. */
+@supports (not (color:light-dark(red, red))) and (-webkit-appearance:slider-vertical) {
+  .pbfader { position:relative; }
+  .pbfader input { -webkit-appearance:slider-vertical; writing-mode:horizontal-tb; direction:ltr;
+                   position:absolute; top:6px; left:50%; margin-left:-18px; width:36px; height:calc(100% - 12px); }
+}
+@supports not (user-select:none) {
+  .ptile, .fx, .tile, .enc, .lpk, button { -webkit-user-select:none; -webkit-touch-callout:none; }
+}
+@supports not (touch-action:none) {
+  button, .ptile, .fx, .tile, .enc { touch-action:manipulation; }
+}
+@supports (-webkit-overflow-scrolling:touch) {
+  main#view, aside, .settings, .dialog, #execbar, .encoders, .striptiles, #log { -webkit-overflow-scrolling:touch; }
+}
+/* iOS zoomt in jedes Feld mit kleinerer Schrift hinein, sobald man es antippt */
+@supports (-webkit-touch-callout:none) {
+  #cmd, .dialog input, .dialog select, .dialog textarea, .scard select, .scard input:not([type=checkbox]), .mhead select,
+  .seqs input, .seqs select { font-size:16px; }
+}

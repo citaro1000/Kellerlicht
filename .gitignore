@@ -1,0 +1,13 @@
+__pycache__/
+.venv/
+show.json
+config.json
+peers.json
+/shows/
+/tools/
+library/*.gdtf
+library/*.gdtf.bak
+*.tmp
+build/
+dist/
+testversion/

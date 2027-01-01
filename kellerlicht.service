@@ -1,0 +1,13 @@
+[Unit]
+Description=KellerLicht Lichtsteuerung
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/kellerlicht
+ExecStart=/home/pi/kellerlicht/.venv/bin/python -m kellerlicht --config /home/pi/kellerlicht/config.json
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,3 @@
+aiohttp>=3.9
+# Hardware-DMX über USB (FTDI) und GPIO/UART
+pyserial>=3.5

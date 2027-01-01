@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KellerLicht</title>
+<script src="/static/compat.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/shows.css">
+<link rel="stylesheet" href="/static/midi.css">
+<link rel="stylesheet" href="/static/panel-view.css">
+<link rel="stylesheet" href="/static/designer.css">
+<link rel="stylesheet" href="/static/running.css">
+<link rel="stylesheet" href="/static/sequences.css">
+<link rel="stylesheet" href="/static/compat.css">
+</head>
+<body>
+<header>
+  <h1>KELLERLICHT</h1>
+  <button id="showbtn" class="edit" title="Shows speichern, laden und mit anderen Rechnern teilen">Show</button>
+  <button id="seqbtn" class="edit" title="Alle Sequenzen sehen und bearbeiten">Sequenzen</button>
+  <button id="updatebtn" class="edit">Update</button>
+  <span id="viewtitle" class="viewtitle"></span>
+  <span id="selinfo" class="status"></span>
+  <button id="editbtn" class="edit" title="Layouts, Views, Makros und Executor-Tasten bearbeiten">✎ Bearbeiten</button>
+  <button id="panelbtn" class="edit" title="Einfache Bedienseite für Gäste gestalten">Bedienseite</button>
+  <button id="midibtn" class="edit">MIDI</button>
+  <button id="settingsbtn" class="edit" title="Ausgänge, Netzwerk und Programm einstellen">⚙ Einstellungen</button>
+  <button id="logoutbtn" class="edit hidden" title="Fernzugriff auf diesem Gerät abmelden">Abmelden</button>
+  <span id="usb" class="status"></span>
+  <span id="conn" class="status">verbinde …</span>
+</header>
+
+<main id="view"></main>
+
+<aside>
+  <section id="running">
+    <h2><span id="runtitle">Laufende Cues</span><button id="runbtn" title="Alle laufenden Cues groß anzeigen">Groß</button></h2>
+    <div id="runlist" class="runlist"></div>
+  </section>
+  <section>
+    <h2>Gruppen</h2>
+    <div class="pool" id="groups"></div>
+  </section>
+  <section>
+    <h2>Presets</h2>
+    <div class="pool" id="presets"></div>
+  </section>
+  <section>
+    <h2 id="seqtitle">Sequenz</h2>
+    <div class="row"><button id="goback">Go −</button><button class="go" id="go">GO +</button><button id="off">Off</button></div>
+    <div class="cues" id="cues"></div>
+  </section>
+  <section>
+    <h2>Bibliothek (GDTF)</h2>
+    <input type="file" id="gdtf" accept=".gdtf" multiple>
+    <h2 class="sub">Patch aus MVR (z. B. grandMA3)</h2>
+    <input type="file" id="mvr" accept=".mvr">
+    <h2 class="sub">Sequenz aus grandMA3 (XML-Export)</h2>
+    <input type="file" id="ma3" accept=".xml">
+    <div id="libinfo" class="libinfo"></div>
+  </section>
+</aside>
+
+<section id="execbar">
+  <div class="pagesel"><small>Page</small><b id="pageno">1</b>
+    <div class="row"><button id="pgdn">◀</button><button id="pgup">▶</button></div></div>
+  <div id="execs"></div>
+</section>
+
+<nav id="viewbar">
+  <div class="strip"><div class="striphead">Views</div><div id="views" class="striptiles"></div></div>
+  <div class="strip"><div class="striphead macro">Makros</div><div id="macrostrip" class="striptiles"></div></div>
+</nav>
+
+<footer>
+  <div id="log"></div>
+  <div class="cmdline"><span class="prompt">[Kommando]&gt;</span><input id="cmd" autocomplete="off" spellcheck="false"
+      placeholder="z. B. Fixture 1 Thru 4 At 50"></div>
+  <div class="row keys" id="keys"></div>
+</footer>
+
+<section id="encbar">
+  <div id="feattabs" class="feattabs"></div>
+  <div class="encrow"><div id="encoders" class="encoders"></div>
+    <div class="gm speed"><select id="spd" aria-label="Speed Master" title="Speed Master: Tempo der Phaser"></select>
+      <div><input type="number" id="spdbpm" min="0" max="600" step="any" aria-label="Tempo in BPM"><span>BPM</span><button id="spdtap" title="Im Takt antippen">TAP</button></div></div>
+    <div class="gm"><small>Grand Master</small><input type="range" id="gm" min="0" max="100" value="100"><b id="gmv">100</b></div>
+  </div>
+</section>
+
+<div id="readybar" class="readybar hidden" role="status"></div>
+<div id="modal" class="modal hidden"><div class="dialog" id="dialog"></div></div>
+
+<section id="settings" class="settings hidden" role="dialog" aria-label="Einstellungen"></section>
+
+<section id="midi" class="settings hidden" role="dialog" aria-label="MIDI-Mapping"></section>
+
+<section id="designer" class="settings designer hidden" role="dialog" aria-label="Bedienseite gestalten" tabindex="-1"></section>
+
+<script src="/static/shows.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/remote.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/update.js"></script>
+<script src="/static/midi.js"></script>
+<script src="/static/panel-view.js"></script>
+<script src="/static/designer.js"></script>
+<script src="/static/running.js"></script>
+<script src="/static/sequences.js"></script>
+</body>
+</html>

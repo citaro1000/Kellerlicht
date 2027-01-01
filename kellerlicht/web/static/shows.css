@@ -1,0 +1,24 @@
+/* Show-Fenster: speichern, laden, mit anderen Rechnern teilen */
+#showbtn { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dialog:has(> .shows) { width:min(720px, 96vw); }
+.shows { display:flex; flex-direction:column; gap:6px; }
+.shows h4 { margin:10px 0 0; font-size:12px; color:var(--accent); text-transform:uppercase; letter-spacing:.8px; }
+.shows .bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.shows .bar input[type=text] { flex:1 1 180px; min-width:0; }
+.shows .note { color:var(--dim); font-size:12px; margin:0; }
+.shows .note.warn { color:var(--sel); }
+.shows .msg { font-size:13px; min-height:18px; color:var(--ok); }
+.shows .msg.err { color:var(--err); }
+.showrow { display:flex; align-items:center; gap:4px; flex-wrap:wrap; background:var(--tile); border:1px solid var(--line);
+           border-radius:2px; padding:5px 6px; }
+.showrow.current { border-left:3px solid var(--accent); }
+.showrow .what { flex:1 1 200px; min-width:0; }
+.showrow .what b { display:block; font-size:14px; overflow-wrap:anywhere; }
+.showrow .what small { color:var(--dim); }
+.showrow .targets { flex-basis:100%; display:flex; gap:4px; flex-wrap:wrap; align-items:center; padding-top:4px; }
+.shows button.sure { background:var(--accent); border-color:var(--accent); color:#000; }
+.shows .peerhead { display:flex; align-items:center; gap:6px; font-weight:700; margin-top:4px; }
+.shows .peerhead small { color:var(--dim); font-weight:400; }
+.shows .peerhead button { margin-left:auto; }
+.shows summary { cursor:pointer; color:var(--dim); margin-top:10px; font-size:12px; }
+.shows details .showrow { margin-top:4px; }

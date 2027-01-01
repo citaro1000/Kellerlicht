@@ -1,0 +1,97 @@
+/* Fenster "Sequenzen". Läuft auch auf alten Tablets: Abstände in Flexboxen über margin statt gap,
+   grid-gap statt gap. */
+#seqbtn.cur { border-color:var(--sel); color:var(--sel); }
+.seqs { display:flex; height:100%; min-height:260px; }
+.sqlist { flex:1; min-width:0; display:flex; flex-direction:column; }
+.sqedit { width:430px; flex:none; margin-left:4px; padding:8px 10px; overflow-y:auto; background:var(--panel2); border:1px solid var(--line); }
+.seqs input, .seqs select { background:#050506; color:var(--text); border:1px solid var(--line2); border-radius:2px; padding:7px; font:14px var(--font); min-width:0; }
+
+/* Liste */
+body.v-sequences #execbar { display:none; }      /* mehr Platz, Executor werden hier rechts zugewiesen */
+.sqbar { flex:none; display:flex; align-items:center; margin-bottom:4px; }
+.sqbar > * { margin-right:3px; }
+.sqbar .sqsearch { flex:1; max-width:320px; }
+.sqbar button { padding:8px 10px; }
+.sqbar button.cur, .sqscale button.cur { border-color:var(--sel); color:var(--sel); }
+.sqbar .sqcount { margin-left:auto; padding-left:8px; color:var(--dim); font-size:12px; white-space:nowrap; }
+.sqrows { flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; position:relative; }
+.sqnone { margin:0; padding:12px 8px; }
+.sqnone:empty { display:none; }
+.sqrow { display:grid; align-items:center; grid-gap:0 10px; padding:3px 4px 3px 6px; margin-bottom:1px; cursor:pointer;
+         grid-template-columns:40px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 56px 104px;
+         background:var(--panel2); border:1px solid transparent; border-left:3px solid var(--line); }
+.sqrow:hover { background:var(--tile); }
+.sqrow.on { border-left-color:var(--run); }
+.sqrow.on .sqcue { color:var(--run); }
+.sqrow.cur { border-color:var(--sel); background:var(--tile2); }
+.sqrow > * { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sqhead { flex:none; cursor:default; color:var(--dim); font-size:12px; background:none; border-color:transparent; }
+.sqhead:hover { background:none; }
+.sqno { color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; }
+.sqrow .sqname { padding:7px 0; border:0; background:none; text-align:left; font-size:15px; font-weight:600; }
+.sqhead .sqname { padding:0; font-size:12px; font-weight:400; }
+.sqrow.changed .sqname::after { content:" ●"; color:var(--accent); font-size:10px; }
+.sqcue, .sqtempo, .sqprio { color:var(--dim); font-size:12px; }
+.sqtempo, .sqprio { color:var(--text); }
+.sqhead .sqtempo, .sqhead .sqprio { color:var(--dim); }
+.sqkeys { display:grid; grid-template-columns:1fr 1fr; grid-gap:3px; }
+.sqkeys button { padding:7px 0; min-width:0; }
+
+.sqrow .sqname::before { width:26px; }
+
+/* Bearbeiten */
+.sqcap { display:block; margin-bottom:3px; color:var(--dim); font-size:12px; }
+.seqs .swatches button, .seqs .swatches input { height:28px; }
+.seqs .swatches input { width:44px; padding:2px; cursor:pointer; }
+.seqs .swatches input:not([type=color]), .seqs .swatches input[type=text] { width:84px; }
+.seqs .swatches input.cur { outline:2px solid #fff; }
+.sqc > .sqlook { width:34px; height:32px; }
+.sqc > .swatches { width:100%; margin:4px 0 2px 3px; }
+.sqtitle { display:flex; align-items:center; margin-bottom:6px; }
+.sqtitle h3 { flex:1; min-width:0; margin:0; font-size:17px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sqtitle button { flex:none; margin-left:3px; padding:8px 10px; }
+.sqerr { margin:0 0 8px; padding:6px 8px; background:#3a0e0e; color:#ffd0d0; }
+.sqerr:empty { display:none; }
+.sqfields { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); grid-gap:10px 8px; align-items:start; }
+.sqfields .wide { grid-column:1/3; margin:0; }
+.sqfields label { display:block; color:var(--dim); font-size:12px; }
+.sqfields label > input, .sqfields label > select { display:block; width:100%; margin-top:3px; }
+.sqback { display:block; max-width:100%; margin-top:3px; padding:3px 6px; font-size:12px; color:var(--accent); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sqscale { display:flex; margin-top:3px; }
+.sqscale button { flex:1; min-width:0; padding:8px 0; margin-right:3px; font-size:15px; }
+.sqscale input { width:66px; }
+.sqexec { display:flex; flex-wrap:wrap; align-items:flex-end; }
+.sqexec label { flex:1; min-width:0; margin-right:4px; }
+.sqexec button { padding:8px 10px; }
+.sqexec p { width:100%; margin:3px 0 0; font-size:12px; }
+.sqedit h4 { margin:14px 0 4px; font-size:13px; }
+.sqc { display:flex; flex-wrap:wrap; align-items:center; margin-bottom:3px; padding:2px; border-left:3px solid var(--line); }
+.sqc.cur { border-left-color:var(--run); background:#142614; }
+.sqc > * { margin-left:3px; }
+.sqc > input { flex:1; width:40px; }
+.sqc > button { padding:7px 8px; min-width:34px; }
+.sqc .sqcno { min-width:40px; }
+.sqc.cur .sqcno { color:var(--run); border-color:var(--go2); }
+.sqfade { display:flex; align-items:center; color:var(--dim); }
+.sqfade input { width:54px; margin-right:3px; text-align:right; }
+.sqc .sqcmd { flex:none; width:calc(100% - 3px); margin-top:3px; font-family:ui-monospace, "DejaVu Sans Mono", monospace; font-size:12px; }
+.sqc .sqcback { color:var(--accent); }
+.sqfoot { margin-top:14px; }
+.sqfoot p { margin:0 0 8px; font-size:12px; }
+
+/* Tablets: je Sequenz zwei Zeilen */
+@media (max-width:1250px) {
+  .sqedit { width:390px; }
+  .sqbar { flex-wrap:wrap; }
+  .sqbar .sqsearch { flex:none; width:100%; max-width:none; margin:0 0 3px; }
+  .sqhead { display:none; }
+  .sqrow { grid-template-columns:36px minmax(0, 1fr) auto auto 92px; grid-template-areas:"no name name name keys" "no cue tempo prio keys"; }
+  .sqrow .sqno { grid-area:no; } .sqrow .sqname { grid-area:name; padding:3px 0 1px; } .sqrow .sqcue { grid-area:cue; }
+  .sqrow .sqtempo { grid-area:tempo; } .sqrow .sqprio { grid-area:prio; } .sqrow .sqkeys { grid-area:keys; }
+}
+/* Schmal: entweder die Liste oder die gewählte Sequenz */
+@media (max-width:960px) {
+  .sqedit { display:none; width:auto; flex:1; margin-left:0; min-width:0; }
+  .seqs.open .sqlist { display:none; }
+  .seqs.open .sqedit { display:block; }
+}

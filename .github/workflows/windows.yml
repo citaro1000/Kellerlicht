@@ -1,0 +1,119 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "EXE an dieses vorhandene Release hängen (z. B. v0.3), leer = nur bauen"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  # Genau dieser Stand wurde meist schon im Pull Request oder auf main gebaut und geprüft. Der Name des Artefakts
+  # enthält die Prüfsumme aller Dateien (git tree), deshalb passt die EXE sicher zum Release.
+  find:
+    if: github.event_name == 'release' || inputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+      tree: ${{ steps.find.outputs.tree }}
+      date: ${{ steps.find.outputs.date }}
+    steps:
+      - name: Fertige EXE suchen
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          read -r sha tree date < <(gh api "repos/$GH_REPO/commits/tags/$TAG" \
+            --jq '[.sha, .commit.tree.sha, .commit.committer.date] | join(" ")')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "date=$date" >> "$GITHUB_OUTPUT"
+          # Nur Läufe aus diesem Repository: Artefakte aus Forks könnten fremde Programme enthalten
+          built() {
+            gh api "repos/$GH_REPO/actions/artifacts?name=KellerLicht-Windows-$tree&per_page=50" --jq \
+              '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty'
+          }
+          building() {
+            gh api "repos/$GH_REPO/actions/workflows/windows.yml/runs?event=push&head_sha=$sha" --jq \
+              '[.workflow_runs[] | select(.status != "completed")] | length'
+          }
+          run=$(built)
+          while [ -z "$run" ] && [ "$(building)" != 0 ]; do   # main wird gerade noch geprüft
+            sleep 5
+            run=$(built)
+          done
+          [ -n "$run" ] || run=$(built)
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Fertige EXE aus Lauf: ${run:-keine, wird jetzt gebaut}"
+
+  exe:
+    needs: find
+    if: ${{ !cancelled() && needs.find.outputs.run == '' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - id: tree
+        shell: bash
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r packaging/windows/requirements.txt pytest
+      - run: python -m pytest
+      - run: pyinstaller --noconfirm packaging/windows/KellerLicht.spec
+      - name: Gebaute EXE prüfen
+        run: python packaging/windows/smoke_test.py dist/KellerLicht.exe
+        env:
+          PYTHONUTF8: "1"
+      - uses: actions/upload-artifact@v7   # erst nach allen Prüfungen: Ein Release nimmt nur solche EXEs
+        with:
+          name: KellerLicht-Windows-${{ steps.tree.outputs.tree }}
+          path: dist/KellerLicht.exe
+          if-no-files-found: error
+
+  release:
+    needs: [find, exe]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'release' || inputs.tag)
+      && (needs.find.outputs.run != '' || needs.exe.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: KellerLicht-Windows-${{ needs.exe.outputs.tree || needs.find.outputs.tree }}
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: fertig
+      - name: EXE an das Release hängen
+        run: |
+          python3 packaging/windows/stamp.py fertig/KellerLicht.exe "$TAG" "$DATE"
+          gh release upload "$TAG" fertig/KellerLicht.exe --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DATE: ${{ needs.find.outputs.date }}

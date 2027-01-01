@@ -1,0 +1,15 @@
+{
+  "http_port": 8080,
+  "fps": 44,
+  "sacn": {"enabled": true, "source_name": "KellerLicht", "unicast": {}, "bind_ip": "", "priority": 100},
+  "uart": {"enabled": false, "device": "/dev/ttyAMA0", "universe": 1},
+  "usb_dmx": {"enabled": false, "device": "auto", "type": "auto", "universe": 1},
+  "fx5": {"enabled": false, "universe": 1},
+  "midi": {"enabled": true, "device": "auto"},
+  "updates": {"check": true},
+  "remote": {"mode": "off", "port": 8081, "address": "", "password": ""},
+  "library": "library",
+  "show_file": "show.json",
+  "shows": "shows",
+  "network": {"discovery": true, "name": "", "discovery_port": 45680}
+}
