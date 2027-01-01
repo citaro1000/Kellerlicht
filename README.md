@@ -2,9 +2,12 @@
 
 ![Oberfläche](docs/screenshot.png)
 
-Lichtsteuerung für den Partyraum. Bedienung über eine Kommandozeile mit MA-ähnlicher Syntax,
+Lichtsteuerung für den Partyraum. Bedienung über eine Kommandozeile mit kurzen Befehlen,
 Oberfläche im Browser (Layout-View + Commandbox), Fixtures als GDTF, Ausgabe per sACN,
 USB-DMX-Interface (FTDI-Chip oder FX5) oder Hardware-DMX über die UART des Raspberry Pi.
+
+> KellerLicht ist ein privates Hobbyprojekt und steht in keiner Verbindung zu MA Lighting. grandMA3 und MA Lighting sind
+> Marken der MA Lighting Technology GmbH und werden nur genannt, um die Kompatibilität zu beschreiben.
 
 ## Architektur
 
@@ -13,7 +16,7 @@ Browser (Tablet/Handy/PC)          Raspberry Pi 4
 ┌───────────────────────┐   WS    ┌──────────────────────────────────────────────┐
 │ Layout-View, Commandbox├────────►│ server.py   aiohttp: /ws, /api/cmd, /api/library│
 │ Cue-Liste, Grand Master│◄────────┤   │                                          │
-└───────────────────────┘  Status │ parser.py   Text → Command (MA-Syntax)          │
+└───────────────────────┘  Status │ parser.py   Text → Command                      │
                                   │ engine.py   Patch, Programmer, Sequenzen/Cues,  │
                                   │             Phaser, Merge → DMX-Frames (44 Hz)  │
                                   │ fixtures.py Bibliothek: eingebaute Typen + GDTF │
@@ -154,17 +157,17 @@ Schlüsselwörter dürfen abgekürzt werden (`f 1 t 4 at full`).
 | `Off Sequence "Farbe*" - Sequence "Farbe Rot"` | Alle passenden Sequenzen aus, bis auf eine (`*` = beliebiger Text) |
 | `Delete Cue 2`, `Delete Sequence 2` | löschen |
 | `Phaser Sinus Speed 60 Low 0 High 100 Width 100` | Phaser auf Auswahl (auch `Ramp`, `Square`, `Attribute "Pan"`) |
-| `Phaser Steps 100 0 50 Speed 120 Trans 0 Width 50` | Step-Phaser wie bei MA3 (Trans = weicher Übergang in %, Width = Leuchtanteil beim Dimmer) |
+| `Phaser Steps 100 0 50 Speed 120 Trans 0 Width 50` | Step-Phaser: Werte laufen zyklisch durch die Steps (Trans = weicher Übergang in %, Width = Leuchtanteil beim Dimmer) |
 | `Phaser … Phase 0 Thru 360` | Phasenverteilung über die Auswahl |
 | `Phaser Off` | Phaser im Programmer löschen |
-| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | MAtricks im Programmer: verteilen die Phasen neuer Phaser |
-| `Phase 0 Thru 180` | Phasenbereich der MAtricks |
-| `MAtricks 5` | MAtricks aus dem Pool laden (z. B. aus einem MA3-Import) |
+| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | Verteilung im Programmer: wie sich die Phasen neuer Phaser auf die Auswahl verteilen (Blöcke, Gruppen, Flügel, Zufall) |
+| `Phase 0 Thru 180` | Phasenbereich der Verteilung |
+| `MAtricks 5` | gespeicherte Verteilung laden (z. B. aus einer übernommenen Show) |
 | `Store Group 1 Label "Links"` / `Group 1 At 50` / `Delete Group 1` | Gruppen |
 | `Store Preset 4.1 Label "Rot"` | Preset aus dem Programmer (nur Werte des Typs, z. B. 4 = Color) |
 | `Preset 4.1` / `Fixture 1 Thru 4 At Preset 4.1` | Preset auf Auswahl anwenden |
 | `Sequence 2 At 60` | Master (Fader) einer Sequenz, skaliert deren Dimmer |
-| `Set Sequence 3 Priority "Swap"` | Priorität wie bei MA3: Super, Swap, HTP, Highest, High, LTP (Standard), Low, Lowest. Swap und HTP gelten nur für den Dimmer |
+| `Set Sequence 3 Priority "Swap"` | Priorität, die stärkste zuerst: Super, Swap, HTP, Highest, High, LTP (Standard), Low, Lowest. Swap und HTP gelten nur für den Dimmer |
 | `SpeedMaster 1 At 120`, `SpeedMaster "BPM" Tap` | Tempo eines Speed Masters in BPM setzen oder im Takt eintippen (zweimal oder öfter) |
 | `Set Sequence 3 SpeedMaster 1`, `Set Sequence 3 SpeedScale 0.5` | Phaser der Sequenz folgen dem Speed Master, hier halb so schnell. `SpeedMaster 0` löst die Zuordnung, `SpeedScale` (bis 256) wirkt auch ohne |
 | `Label SpeedMaster 1 "BPM"` | Speed Master benennen |
@@ -177,7 +180,7 @@ Schlüsselwörter dürfen abgekürzt werden (`f 1 t 4 at full`).
 | `SaveShow`, `SaveShow "Party"` | Show speichern, unter dem bisherigen oder einem neuen Namen |
 | `LoadShow "Party"`, `NewShow "Silvester"` | Show laden, neue leere Show anfangen |
 
-Neue Sequenzen (per `Store` oder MA3-Import) landen automatisch auf dem ersten freien Executor
+Neue Sequenzen (per `Store` oder Import) landen automatisch auf dem ersten freien Executor
 201–215 der aktuellen Seite. Die Executor-Leiste unten in der Oberfläche zeigt die aktuelle Seite.
 
 ## Oberfläche: Views, Layouts, Executor-Tasten
@@ -213,7 +216,7 @@ Neue Sequenzen (per `Store` oder MA3-Import) landen automatisch auf dem ersten f
   - *Pools:* Gruppen, Presets je Typ (Color mit Farbvorschau, Dimmer mit Wert), Sequenzen und Makros als nummerierte Kacheln
   - *Playbacks:* alle Executor der Seite mit großen Fadern und beiden Tasten
   - *Fixture Sheet:* Tabelle aller Fixtures mit den aktuellen Werten je Attribut, nach Merkmal gruppiert (rot = im Programmer)
-  - *Selection Grid:* Reihenfolge der Auswahl nach MAtricks (Block, Group, Wings, Shuffle direkt einstellbar)
+  - *Selection Grid:* Reihenfolge der Auswahl nach der Verteilung (Block, Group, Wings, Shuffle direkt einstellbar)
 - **Laufende Cues:** Rechts oben in der Seitenleiste stehen immer alle Sequenzen, die gerade laufen, egal auf welcher Seite
   sie liegen. **Groß** öffnet die Übersicht im Hauptfenster mit nächster Cue, Laufzeit, Überblendung, Master und
   Go−, Go+, Off je Sequenz. Direkt erreichbar unter `http://pi:8080/?view=running`, z. B. für einen zweiten Bildschirm.
@@ -223,7 +226,7 @@ Neue Sequenzen (per `Store` oder MA3-Import) landen automatisch auf dem ersten f
   (hoch/rechts = mehr), Mausrad (mit Shift in 10er-Schritten) oder Doppelklick für einen festen Wert. Rechts der Grand Master.
 - Alles wird in `show.json` gespeichert. Ein View lässt sich per URL direkt öffnen: `http://pi:8080/?view=3`.
 
-Preset-Typen wie bei MA: 1 Dimmer, 2 Position, 3 Gobo, 4 Color, 5 Beam, 6 Focus, 7 Control, 8 Shapers, 9 Video.
+Preset-Typen: 1 Dimmer, 2 Position, 3 Gobo, 4 Color, 5 Beam, 6 Focus, 7 Control, 8 Shapers, 9 Video.
 
 ## Bedienseite für Gäste
 
@@ -347,11 +350,13 @@ die automatische Suche ab. Die Suche benutzt UDP-Port 45680.
 `.gdtf`-Dateien in den Ordner `library/` legen oder in der Oberfläche hochladen
 (z. B. von gdtf-share.com). Eingebaute Typen: `Dimmer`, `RGB Par`, `RGBW Par`, `Moving Head 16bit`.
 
-## Import aus grandMA3 (und anderen Pulten)
+## Eigene Shows aus grandMA3 importieren (und aus anderen Pulten)
 
 ### Ganze Show mit dem Plugin übertragen (experimentell)
 
-Die Show wird in grandMA3 (auch onPC) programmiert und läuft danach allein in KellerLicht.
+Der Import übernimmt Showdaten, die du selbst in grandMA3 angelegt hast. Er nutzt dafür die Exportfunktionen von grandMA3
+(MVR und XML). KellerLicht arbeitet danach mit dieser Kopie. Es gibt kein DMX aus grandMA3 aus und schaltet dort nichts frei.
+Übernimm nur Shows, deren Inhalte dir gehören oder die du benutzen darfst.
 
 1. In KellerLicht **Show → Aus grandMA3 übernehmen → Plugin herunterladen**. Die Datei `KellerLicht.xml` in
    grandMA3 in den Ordner `gma3_library/datapools/plugins` legen und auf einem leeren Platz im Plugin-Pool importieren.
@@ -362,13 +367,13 @@ Die Show wird in grandMA3 (auch onPC) programmiert und läuft danach allein in K
 Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und beide Dateien im Show-Fenster unter
 *Exporte auswählen* zusammen öffnen.
 
-* **Übernommen** werden Patch mit GDTF-Dateien, Gruppen, Presets, Sequenzen, MAtricks, Layouts, die Belegung der
+* **Übernommen** werden Patch mit GDTF-Dateien, Gruppen, Presets, Sequenzen, Verteilungen (MAtricks), Layouts, die Belegung der
   Executor 201 bis 215 und Makros, deren Befehle KellerLicht alle kennt. Pan/Tilt in Grad wird mit den Gerätedaten umgerechnet.
 * Befehle in Cues laufen mit, soweit KellerLicht sie kennt, zum Beispiel `Goto Cue "Rot" Sequence "Farbe"`.
-* Tasten, die Gruppen zusammensetzen (Variablen setzen, dann `SelectFixtures Group $Wahl` und `Store Group`), arbeiten wie
-  in grandMA3. Ihre Stellung steht nicht im Export, KellerLicht liest sie aus dem Inhalt der Gruppen ab. Die Taste
+* Tasten, die Gruppen zusammensetzen (Variablen setzen, dann `SelectFixtures Group $Wahl` und `Store Group`), arbeiten
+  auch in KellerLicht. Ihre Stellung steht nicht im Export, KellerLicht liest sie aus dem Inhalt der Gruppen ab. Die Taste
   leuchtet, solange ihre Variablen gelten und die Cue nicht „Off“ oder „Aus“ heißt.
-* Liegt im Dimmerkanal über dem Dimmer noch etwas anderes, z. B. Strobe, zeigt KellerLicht wie grandMA3 0 bis 100 % des
+* Liegt im Dimmerkanal über dem Dimmer noch etwas anderes, z. B. Strobe, zeigt KellerLicht 0 bis 100 % des
   Dimmers, nicht den Wert des ganzen Kanals. Den Strobe darüber erreichen nur übernommene Werte, kein Regler.
 * **Nicht übernommen** werden Lua-Plugins, Befehle wie `Store MAtricks`, eigene Zeiten einzelner Werte
   und die genaue Form der Beschleunigungskurven. Rezepte kommen mit den
@@ -377,7 +382,7 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
   Relative Werte wirken in den Sequenzen, stehen aber nicht im Preset-Pool.
   Nach dem Übertragen steht im Show-Fenster, was fehlt.
 * **Laden:** Die Übertragung legt die Show nur ab. In der Oberfläche erscheint dann oben *Jetzt laden*.
-* **Erneut übertragen:** Gleicher Showname ersetzt Patch, Gruppen, Presets, Sequenzen und MAtricks durch den Stand aus
+* **Erneut übertragen:** Gleicher Showname ersetzt Patch, Gruppen, Presets, Sequenzen und Verteilungen durch den Stand aus
   grandMA3. Eigene Layouts, Makros, MIDI- und Executor-Belegung aus KellerLicht bleiben erhalten. Ebenso, was an Sequenzen von Hand
   geändert wurde: Name (außer bei Sequenzen, die die Show selbst umbenennt), Priorität, Speed Master, Multiplikator, Appearance und je Cue Name, Überblendzeit, Befehl und Appearance. Lichtwerte kommen immer aus
   grandMA3, in KellerLicht neu gespeicherte Sequenzen und Cues fallen weg, gelöschte kommen wieder. Lässt sich eine Änderung keiner
@@ -389,14 +394,14 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
   „Patch aus MVR“ hochladen. Die enthaltenen GDTF-Dateien landen automatisch in der Bibliothek,
   Fixture-IDs, Modi und Adressen werden übernommen. Der bisherige Patch wird ersetzt.
   Fixtures ohne Adresse (z. B. Dummies für Plugins) bleiben erhalten, geben aber kein DMX aus.
-  Generische MA-Typen wie „LED - RGBA“, die ohne Attributnamen exportiert werden, bekommen ihre
+  Generische Gerätetypen wie „LED - RGBA“, die ohne Attributnamen exportiert werden, bekommen ihre
   Farbkanäle aus dem Namen (R, G, B, A …).
-* **Sequenzen:** in MA3 `Export Sequence 1 "name"` und die XML-Datei unter „Sequenz aus grandMA3“
+* **Sequenzen:** in grandMA3 `Export Sequence 1 "name"` und die XML-Datei unter „Sequenz aus grandMA3“
   hochladen. Übernommen werden Cues (Nummer, Name, Fade), gespeicherte Werte, Rezepte
   (Gruppe × Preset) sowie die mitexportierten Gruppen und Presets, sofern ihr Pool-Platz frei ist.
   Universal-Presets wirken auf alle passenden Fixtures, `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
-  Mehrstufige MA-Phaser werden zu Step-Phasern, verteilt nach den MAtricks des Rezepts; MAtricks
-  landen außerdem im MAtricks-Pool. Werte in Grad (Pan/Tilt) brauchen den vorher importierten Patch.
+  Mehrstufige Phaser werden zu Step-Phasern, verteilt nach den MAtricks des Rezepts; diese
+  lassen sich danach auch mit `MAtricks 5` laden. Werte in Grad (Pan/Tilt) brauchen den vorher importierten Patch.
   Noch nicht übernommen: Befehle, die KellerLicht nicht kennt, und Beschleunigungskurven der Steps. Der Import meldet,
   was er weggelassen hat.
 * Die `.show`-Datei von grandMA3 ist ein undokumentiertes Binärformat und wird nicht direkt gelesen.

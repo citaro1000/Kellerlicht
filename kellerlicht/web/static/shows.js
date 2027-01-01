@@ -119,8 +119,9 @@ function openShows() {
   ma3Bar.append(showButton("Plugin herunterladen", () => plugin.click()),
                 showButton("Exporte auswählen …", () => ma3File.click()), ma3File);
   d.append(el("h4", "", "Aus grandMA3 übernehmen"),
-           el("p", "note", "Das Plugin in grandMA3 onPC importieren und antippen, es schickt Patch und Programmierung hierher. "
-              + "Ohne Plugin den Patch (MVR) und den Data Pool (XML) dort exportieren und beide Dateien hier zusammen auswählen."), ma3Bar);
+           el("p", "note", "Importiert deine eigene Show: Das Plugin in grandMA3 onPC importieren und antippen, es schickt Patch und Programmierung hierher. "
+              + "Ohne Plugin den Patch (MVR) und den Data Pool (XML) dort exportieren und beide Dateien hier zusammen auswählen."), ma3Bar,
+           el("p", "note", "KellerLicht steht in keiner Verbindung zu MA Lighting. grandMA3 ist eine Marke der MA Lighting Technology GmbH."));
 
   const det = el("details"); det.append(el("summary", "", "Sicherungen (überschriebene, gelöschte und verdrängte Stände)"), w.backups);
   const actions = el("div", "actions"); actions.append(showButton("Schließen", closeDialog));

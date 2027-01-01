@@ -901,7 +901,7 @@ function renderSelGrid() {
     });
     g.append(t);
   });
-  if (!grid.length) wrap.append(el("p", "hint", "Keine Auswahl. Fixtures oder eine Gruppe wählen, dann zeigt das Raster ihre Reihenfolge und die MAtricks-Verteilung."));
+  if (!grid.length) wrap.append(el("p", "hint", "Keine Auswahl. Fixtures oder eine Gruppe wählen, dann zeigt das Raster ihre Reihenfolge und Verteilung."));
   wrap.append(g);
   view.append(wrap);
 }
@@ -937,7 +937,7 @@ function renderSequence() {
 function renderState() {
   const info = [];
   if (state.selection.length) info.push("Auswahl: " + state.selection.join(", "));
-  if (state.matricks && state.matricks !== "aus") info.push("MAtricks: " + state.matricks);
+  if (state.matricks && state.matricks !== "aus") info.push("Verteilung: " + state.matricks);
   if (state.phasers) info.push(state.phasers + " Phaser im Programmer");
   $("selinfo").textContent = info.join("  ·  ");
   renderPools(); renderSequence(); renderExecutors(); renderEncoders(); renderMain(false);
