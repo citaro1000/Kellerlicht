@@ -118,7 +118,8 @@
     const files = el("dl", "sfiles");
     [["Show", d.files.show], ["Bibliothek", d.files.library], ["Einstellungen", d.files.config]]
       .forEach(([k, v]) => files.append(el("dt", "", k), el("dd", "", v)));
-    c.append(files);
+    c.append(files, el("p", "shint", "KellerLicht ist ein privates Hobbyprojekt und steht in keiner Verbindung zu MA Lighting. "
+      + "grandMA3 und MA Lighting sind Marken der MA Lighting Technology GmbH und werden nur genannt, um die Kompatibilität zu beschreiben."));
 
     window.testUpdateCard(page.querySelector(".scards"));
 

@@ -62,7 +62,7 @@ class Ma3Result:
         if self.presets:
             extra.append(f"{len(self.presets)} Presets")
         if self.matricks:
-            extra.append(f"{len(self.matricks)} MAtricks")
+            extra.append(f"{len(self.matricks)} Verteilungen")
         if self.macros:
             extra.append(f"{len(self.macros)} Makros")
         if self.layouts:

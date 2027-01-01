@@ -1487,7 +1487,7 @@ class Show:
         elif op == "recall":
             src = self.matricks_pool.get(cmd.params["value"])
             if src is None:
-                raise ParseError(f"MAtricks {cmd.params['value']} gibt es nicht")
+                raise ParseError(f"Verteilung {cmd.params['value']} gibt es nicht")
             self.matricks = MAtrick(**asdict(src))
         elif op == "shuffle":
             m.shuffle = None if m.shuffle is not None else 1
@@ -1496,7 +1496,7 @@ class Show:
         else:
             v = int(cmd.params["value"])
             setattr(m, op, v if v > 1 else None)
-        return f"MAtricks: {self.matricks.describe()}"
+        return f"Verteilung: {self.matricks.describe()}"
 
     def _cmd_phaser_off(self, cmd: Command) -> str:
         self.prog_phasers.clear()
