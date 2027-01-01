@@ -16,12 +16,12 @@ from kellerlicht.ui_objects import MidiBinding, check_midi_key
 
 def test_stream_parser():
     p = StreamParser()
-    assert p.feed(bytes([0x90, 60, 100, 0x80, 60, 64])) == [("note", 60, 100), ("note", 60, 0)]
+    assert p.feed(bytes([0x90, 60, 100, 0x80, 60, 64])) == [("note", 60, 100, 1), ("note", 60, 0, 1)]
     # Running Status, Clock mitten in der Nachricht, Loslassen als Note On mit 0
-    assert p.feed(bytes([0x91, 61, 0xF8, 90, 61])) == [("note", 61, 90)]
-    assert p.feed(bytes([0])) == [("note", 61, 0)]
+    assert p.feed(bytes([0x91, 61, 0xF8, 90, 61])) == [("note", 61, 90, 2)]
+    assert p.feed(bytes([0])) == [("note", 61, 0, 2)]
     # SysEx, Program Change und Pitch Bend werden übersprungen
-    assert p.feed(bytes([0xF0, 1, 2, 3, 0xF7, 5, 0xC0, 7, 0xE0, 0, 64, 0xB0, 64, 127])) == [("cc", 64, 127)]
+    assert p.feed(bytes([0xF0, 1, 2, 3, 0xF7, 5, 0xC0, 7, 0xE0, 0, 64, 0xB0, 64, 127])) == [("cc", 64, 127, 1)]
 
 
 def test_list_devices_runs_on_this_system():
@@ -68,7 +68,7 @@ def test_input_reads_and_reconnects(tmp_path, monkeypatch):
             fd = os.open(fifo, os.O_RDWR)
             wait(lambda: inp.ok)
             os.write(fd, bytes([0x90, note, 100]))
-            wait(lambda: ("note", note, 100) in events)
+            wait(lambda: ("note", note, 100, 1) in events)
             os.close(fd)
             wait(lambda: None in events)
     finally:
@@ -114,7 +114,7 @@ def run(tmp_path, test):
         app = make_app(tmp_path)
         async with TestClient(TestServer(app.make_app())) as client:
             async def key(name, down):
-                app.midi._received((*name, 100 if down else 0))
+                app.midi._received((*name, 100 if down else 0, 1))
                 await asyncio.sleep(0.05)
             await test(app, client, key)
     asyncio.run(go())

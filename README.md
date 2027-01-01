@@ -300,6 +300,28 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
   nach dem Umstecken von selbst erkannt. Unter Windows darf kein anderes Programm es gleichzeitig benutzen, auf dem Pi muss der
   Benutzer in der Gruppe `audio` sein. Andere MIDI-Keyboards lassen sich oben im Fenster auswählen.
 
+## Midicraft-Pulte (PUSH, FADE, TURN, MIX, ENC, SPOT)
+
+![Midicraft FADE im MIDI-Fenster](docs/midicraft-screenshot.png)
+
+Das MIDI-Fenster hat für jedes Pult einen eigenen Reiter mit gezeichnetem Bild. Noch nicht mit echten Pulten getestet,
+Aufbau und Notennummern stammen aus dem Handbuch des Herstellers.
+
+1. Pult per USB anschließen, seinen Reiter öffnen und **Angeschlossen** einschalten.
+2. **Einrichten** klicken und am Pult die hervorgehobene Taste drücken. KellerLicht erkennt daran Kanal und Notenbereich.
+   Für **ENC** und **SPOT** nennt das Handbuch keine Werksbelegung: dort einmal **Alle anlernen**.
+3. Taste oder Regler im Bild anklicken (oder am Pult benutzen), Funktion wählen, **Zuweisen**.
+
+- **Tasten** können dasselbe wie die Tasten des LPK25, auch Temp und Flash.
+- **Fader, Potis und Encoder** regeln die Helligkeit eines Executors, einer Sequenz oder einer Gruppe oder den Grandmaster.
+  *Helligkeit mit Start* schaltet die Sequenz beim Aufziehen ein und bei 0 wieder aus. Noten und Controller werden
+  beide verstanden. Encoder müssen am Pult auf absolute Werte stehen.
+- **LEDs:** Belegte Tasten leuchten in der Farbe ihrer Funktion, hell sobald sie aktiv ist. Ohne fest eingestellten Kanal
+  beginnt das erst, wenn das Pult einmal etwas gesendet hat.
+- **Mehrere Pulte** brauchen verschiedene MIDI-Kanäle (am Pult im Menü *Channel*), egal ob jedes am USB hängt oder alle
+  über ein Kabel laufen.
+- **Speicherort:** Die Belegung gehört zur Show, Anschluss, Kanal und angelernte Signale stehen in `config.json` unter `midi.pulte`.
+
 ## Shows speichern und teilen
 
 ![Show-Fenster](docs/shows-screenshot.png)

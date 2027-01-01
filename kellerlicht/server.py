@@ -583,7 +583,8 @@ class App:
             asyncio.get_running_loop().set_exception_handler(self.loop_error)
             app[TASKS] = [asyncio.create_task(self.dmx_loop()), asyncio.create_task(self.state_loop()),
                           asyncio.create_task(self.updater.loop()),
-                          asyncio.create_task(self.midi.loop())]
+                          asyncio.create_task(self.midi.loop()),
+                          asyncio.create_task(self.midi.lamp_loop())]
             await self.remote.start()
 
         async def stop_bg(app):
