@@ -1,4 +1,4 @@
-/* MIDI-Fenster mit gezeichnetem AKAI LPK25 */
+/* MIDI-Fenster mit gezeichnetem AKAI LPK25 und Midicraft-Pulten */
 header #midibtn.ok { color:var(--ok); }
 .mhead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .mhead h2 { margin-right:8px; }
@@ -40,3 +40,49 @@ header #midibtn.ok { color:var(--ok); }
 .mrow i { width:10px; height:10px; border-radius:2px; }
 .mrow span { overflow-wrap:anywhere; }
 .mrow small { color:var(--dim); }
+.pultview .mkbd { display:none; }
+.mkbd { display:flex; align-items:center; gap:10px; }
+.mtabs { display:flex; flex-wrap:wrap; gap:4px; padding:0 12px 10px; }
+.mtabs button { padding:8px 14px; }
+.mtabs .cur { border-color:var(--accent); color:var(--accent); }
+.mtabs .ok::after { content:" ●"; color:var(--ok); }
+.mtabs .err::after { content:" ●"; color:#ff6b6b; }
+.msetup { padding:0 12px; max-width:1200px; }
+.msetup .shint, .msetup .mwarn { margin:0 0 10px; }
+.mwarn { color:#ffb400; }
+.msetrow { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding-bottom:10px; }
+.msetrow .stoggle { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.msetrow select { background:#050506; color:var(--text); border:1px solid var(--line2); border-radius:2px; padding:6px; font:13px var(--font); max-width:100%; }
+.mlearn { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px; padding:10px; border:1px solid var(--accent); border-radius:2px; }
+.pultview .mbody { display:flex; flex-wrap:wrap; align-items:flex-start; max-width:1200px; }
+.pultview .mleft { flex:0 1 440px; display:flex; flex-direction:column; }
+.pultview .minfo { order:-1; min-height:1.4em; padding-top:0; }
+.pultview .mcols { flex:1 1 320px; }
+.pult { display:block; width:100%; height:auto; font-family:var(--font); user-select:none; }
+.pult text { text-anchor:middle; pointer-events:none; }
+.pult .case { fill:#121214; stroke:#3d3e44; stroke-width:2; }
+.pult .model { text-anchor:start; font-size:38px; font-weight:700; fill:#f2f2f2; letter-spacing:2px; }
+.pult .screen { fill:#050506; stroke:#3d3e44; }
+.pult .stext { font-size:15px; fill:#9fd8ff; }
+.pult .menu { fill:#26272b; stroke:#3d3e44; stroke-width:2; }
+.pult .part { cursor:pointer; outline:none; }
+.pult .body { fill:#2b2c31; stroke:#0c0c0e; stroke-width:2; }
+.pult .part:hover .body { fill:#45464d; }
+.pult .led { opacity:.1; }
+.pult .used .led { opacity:.55; }
+.pult .down .led { opacity:1; }
+.pult .pfunc { font-size:15px; font-weight:600; fill:#fff; }
+.pult .down .pfunc { fill:#111; }
+.pult .pnum { font-size:15px; fill:#85858d; }
+.pult .scale { stroke:#6d6d75; }
+.pult .slot { fill:#050506; stroke:#8a8a93; }
+.pult .capline, .pult .hand { stroke-width:4; fill:none; }
+.pult .ring { fill:none; stroke:#6d6d75; stroke-dasharray:2 8; stroke-width:5; }
+.pult .pside { text-anchor:start; font-size:17px; font-weight:600; fill:#f2f2f2; }
+.pult .plabel { font-size:14px; fill:#f2f2f2; }
+.pult .pval { font-size:13px; fill:#a5a5ad; }
+.pult .sel .body { stroke:#e08e00; stroke-width:4; }
+.pult .part:focus-visible .body { stroke:#e08e00; stroke-width:4; }
+.pult .learn .body { stroke:#4cc2ff; stroke-width:6; animation:mlearn 1s infinite alternate; }
+@keyframes mlearn { to { stroke:#fff; } }
+.msig { align-items:center; color:var(--dim); }

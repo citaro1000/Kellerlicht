@@ -35,6 +35,8 @@
 .no-flexgap #encbar .gm > b { margin-top:-2px; }
 .no-flexgap .ubox > * + * { margin-top:4px; }
 .no-flexgap .mref > * + *, .no-flexgap .scard > * + * { margin-top:10px; }
+.no-flexgap .mkbd > * + *, .no-flexgap .msetrow > * + *, .no-flexgap .mlearn > * + * { margin-left:10px; }
+.no-flexgap .mtabs > * + * { margin-left:4px; }
 .no-flexgap .scard > .shint { margin-top:6px; }
 .no-flexgap .scard > .rtext, .no-flexgap .mform > .shint { margin-top:10px; }
 .no-flexgap .mlist > * + * { margin-top:3px; }
