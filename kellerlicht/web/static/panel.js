@@ -301,11 +301,11 @@
     function touch(p) { if (n.classList.contains("off")) return false; set(PanelView.valueAt(n, p), Infinity); }
     drag(n, touch, touch, function () { if (busy[id]) { busy[id] = Date.now() + 400; setTimeout(renderState, 450); } });
     n.addEventListener("keydown", function (ev) {
-      var step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[ev.key];
+      var step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ev.key];
       if (!step || n.classList.contains("off")) return;
       ev.preventDefault();
       var now = isBusy(id) ? value : (state.elements[id] || {}).value || 0;
-      set(Math.max(0, Math.min(100, now + step)), Date.now() + 400); setTimeout(renderState, 450);
+      set(Math.max(n._range[0], Math.min(n._range[1], now + step * n._step)), Date.now() + 400); setTimeout(renderState, 450);
     });
   }
 

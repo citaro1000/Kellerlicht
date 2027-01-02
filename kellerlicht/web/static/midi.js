@@ -5,12 +5,12 @@
 (() => {
   const page = $("midi");
   const KINDS = ["executor", "sequence", "macro", "group", "preset", "command"];
-  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", grandmaster: "Grandmaster" });
-  const VALUE_KINDS = ["executor", "sequence", "group", "grandmaster"];      // Fader, Potis und Encoder
+  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", grandmaster: "Grandmaster", speed: "Tempo (Speed Master)" });
+  const VALUE_KINDS = ["executor", "sequence", "group", "grandmaster", "speed"];      // Fader, Potis und Encoder
   const VALUE_FN = { master: "Helligkeit", start: "Helligkeit mit Start" };
   const PART = { b: "Taste", f: "Fader", p: "Poti", e: "Encoder" };
   const hasFunction = (kind) => kind === "executor" || kind === "sequence";
-  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2" };
+  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2", speed: "#ff8ad8" };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const KEYS = 25, LOWEST = 48;           // Grundstellung des LPK25: C3 bis C5
   const SUSTAIN = "cc:64";
@@ -146,8 +146,8 @@
   function placeValue(key) {
     const g = picture && picture.querySelector(`[data-key="${key}"]`), v = values[key];
     if (!g || !isValue(key)) return;
-    const part = v === undefined ? 0 : v / 127, type = key.split("/")[1][0];
-    g.querySelector(".pval").textContent = v === undefined ? "" : Math.round(part * 100) + " %";
+    const part = v === undefined ? 0 : v / 127, type = key.split("/")[1][0], b = map[key];
+    g.querySelector(".pval").textContent = v === undefined ? "" : b && b.kind === "speed" ? Math.round(b.low + (b.high - b.low) * part) + " BPM" : Math.round(part * 100) + " %";
     if (type === "f") {
       const move = `translate(0 ${(1 - part) * FADER})`;
       g.querySelector(".cap").setAttribute("transform", move); g.querySelector(".capline").setAttribute("transform", move);
@@ -235,9 +235,9 @@
     form.append(el("h3", "", view === "lpk" ? `Taste ${keyName(key)}` : keyName(key)));
     const kind = field(form, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
     const box = el("div", "mref"); form.append(box);
-    let ref = () => "", fn = () => "go";
+    let ref = () => "", fn = () => "go", range = () => ({});
     const buildRef = () => {
-      box.textContent = ""; fn = () => isReg ? "master" : "go";
+      box.textContent = ""; fn = () => isReg ? "master" : "go"; range = () => ({});
       const same = kind.value === start.kind;
       if (kind.value === "command") {
         const i = field(box, "Befehl", textInput(same ? start.ref : "", "z. B. Fixture 1 Thru 8 At Full"));
@@ -250,6 +250,14 @@
       if (!opts.length) { box.append(el("p", "shint", "Davon gibt es in der Show noch nichts.")); ref = () => ""; return; }
       const s = field(box, "Objekt", selectInput(opts, same && start.ref ? start.ref : opts[0][0]));
       ref = () => s.value;
+      if (kind.value === "speed") {
+        if (!same) s.value = mainSpeed();
+        const two = el("div", "two"); box.append(two);
+        const low = field(two, "Ganz unten (BPM)", numInput(same ? start.low : 0, 0, 600)), high = field(two, "Ganz oben (BPM)", numInput(same ? start.high : 225, 0, 600));
+        range = () => ({ low: +low.value, high: +high.value });
+        box.append(el("small", "", "Wirkt auf alle Sequenzen mit diesem Speed Master. Ein Regler hat 128 Stufen: Ist der Bereich höchstens 127 BPM groß, trifft er jedes ganze Tempo."));
+        return;
+      }
       if (isReg) {
         if (!hasFunction(kind.value)) { box.append(el("small", "", "Begrenzt die Helligkeit aller Fixtures der Gruppe.")); return; }
         const f = field(box, "Regelt", selectInput(Object.keys(VALUE_FN).map(x => [x, VALUE_FN[x]]), same ? start.function : "master"));
@@ -273,7 +281,7 @@
       if (!ref() && kind.value !== "grandmaster") { msg.textContent = kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen."; return; }
       ok.disabled = true;
       try {
-        const j = await api("PUT", "/api/midi/map/" + key, { kind: kind.value, ref: ref(), function: fn(), label: label.value.trim() });
+        const j = await api("PUT", "/api/midi/map/" + key, Object.assign({ kind: kind.value, ref: ref(), function: fn(), label: label.value.trim() }, range()));
         if (!j.ok) { msg.textContent = j.msg || "Speichern fehlgeschlagen"; return; }
         dirty = false; if (selected === key) buildForm();
       } catch (e) { msg.textContent = "Keine Verbindung zu KellerLicht"; }
@@ -316,7 +324,7 @@
     keys.forEach(key => {
       const b = map[key], row = el("button", "mrow");
       const dot = el("i"); dot.style.background = COLOR[b.kind];
-      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
+      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", b.kind === "speed" ? `Tempo · ${b.low} bis ${b.high} BPM` : VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
       row.addEventListener("click", () => select(key));
       list.append(row);
     });

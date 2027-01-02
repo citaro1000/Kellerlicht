@@ -14,15 +14,17 @@ VIEW_MAINS = ("fixtures", "macros", "pools", "playbacks", "sheet", "grid")   # d
 BUILTIN_VIEWS = (("Fixtures", "fixtures"), ("Makros", "macros"), ("Pools", "pools"),
                  ("Playbacks", "playbacks"), ("Fixture Sheet", "sheet"), ("Selection Grid", "grid"))
 EXEC_FUNCTIONS = ("go", "goback", "off", "toggle", "temp", "flash", "swap", "top")
-MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster")
-MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster")     # für Fader, Potis und Encoder
+MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster", "speed")
+MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster", "speed")     # für Fader, Potis und Encoder
+MIDI_VALUE_ONLY = ("grandmaster", "speed")     # nicht für Tasten, die tippen das Tempo mit dem Befehl „SpeedMaster 1 Tap“ ein
 MIDI_VALUE_FUNCTIONS = ("master", "start")     # start: schaltet die Sequenz auch ein und bei 0 wieder aus
 # Bedienseite: was ein Element auslösen kann
-PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed"), "fader": ("sequence", "group", "grandmaster"),
+PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed"), "fader": ("sequence", "group", "grandmaster", "speed"),
                  "text": ("",), "color": ("preset",), "select": ("sequence",), "line": ("",), "rect": ("",)}
 PANEL_PASSIVE = ("text", "line", "rect")      # zeigen nur etwas an
 PANEL_REFS = {"sequence": r"[0-9]{1,9}", "macro": r"[0-9]{1,9}", "group": r"[0-9]{1,9}", "preset": r"4\.[1-9][0-9]{0,5}",
               "speed": r"[1-9][0-9]{0,2}"}
+SPEED_LOW, SPEED_HIGH, SPEED_LIMIT = 0, 225, 600      # BPM: Bereich eines Tempo-Faders wie in grandMA3, höchstes Tempo
 PANEL_MIN, PANEL_MAX = 300, 4000      # Kantenlänge der Fläche
 PANEL_HELP = """Tippe auf eine Taste, um das Licht einzuschalten. Leuchtet die Taste, ist es an. Noch einmal tippen schaltet es wieder aus.
 
@@ -84,6 +86,20 @@ class View:
             raise ValueError(f"Unbekannter Bildschirm-Inhalt: {self.main}")
 
 
+def _number(value, low: float, high: float) -> int:
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("Zahl erwartet")
+    return round(max(low, min(high, value)))
+
+
+def _speed_range(low, high) -> tuple[int, int]:
+    low, high = _number(low, 0, SPEED_LIMIT), _number(high, 0, SPEED_LIMIT)
+    if low >= high:
+        raise ValueError("Beim Tempo muss „Ganz oben“ größer sein als „Ganz unten“")
+    return low, high
+
+
 @dataclass
 class MidiBinding:
     """Funktion einer MIDI-Taste. Der Schlüssel dazu ist z. B. „note:60“ oder „cc:64“."""
@@ -91,6 +107,8 @@ class MidiBinding:
     ref: str = ""                 # wie bei LayoutElement
     function: str = "go"          # nur bei executor und sequence
     label: str = ""
+    low: int = SPEED_LOW          # nur bei speed: BPM ganz unten und ganz oben
+    high: int = SPEED_HIGH
 
     def __post_init__(self) -> None:
         if self.kind not in MIDI_KINDS:
@@ -101,21 +119,23 @@ class MidiBinding:
             self.ref = ""
         elif not self.ref:
             raise ValueError("Bitte ein Objekt oder einen Befehl wählen")
-        pattern = {"command": r".+", "preset": r"\d+\.\d+", "grandmaster": r""}.get(self.kind, r"\d+")
+        pattern = {"command": r".+", "preset": r"\d+\.\d+", "grandmaster": r"", "speed": PANEL_REFS["speed"]}.get(self.kind, r"\d+")
         if not re.fullmatch(pattern, self.ref):
             raise ValueError(f"Ungültiges Objekt: {self.ref}")
         if self.function not in EXEC_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
             raise ValueError(f"Unbekannte Executor-Funktion: {self.function}")
+        self.low, self.high = _speed_range(self.low, self.high)
+
+    def to_json(self) -> dict:
+        """Ohne den üblichen Bereich: Sonst gälten gespeicherte Shows als geändert."""
+        return _without_usual_range(asdict(self))
+
+
+def _without_usual_range(d: dict) -> dict:
+    return {k: v for k, v in d.items() if (k, v) not in (("low", SPEED_LOW), ("high", SPEED_HIGH))}
 
 
 PANEL_EXTRAS = ("off", "on", "go", "toggle")     # was ein Button zusätzlich mit anderen Sequenzen machen kann
-
-
-def _number(value, low: float, high: float) -> int:
-    value = float(value)
-    if not math.isfinite(value):
-        raise ValueError("Zahl erwartet")
-    return round(max(low, min(high, value)))
 
 
 @dataclass
@@ -140,6 +160,8 @@ class PanelElement:
     extras: list[dict] = field(default_factory=list)    # Button: schaltet beim Drücken weitere Sequenzen, {"ref": "3", "function": "off"}
     cue: str = ""                 # Button auf Sequenz mit go oder toggle: startet diese Cue, leer = der Reihe nach
     stroke: int = 0               # Strichstärke von Linie und Rechteck. Rechteck mit 0 = gefüllte Fläche
+    low: int = SPEED_LOW          # Fader auf Speed Master: BPM ganz unten und ganz oben
+    high: int = SPEED_HIGH
 
     def __post_init__(self) -> None:
         if self.kind not in PANEL_ACTIONS:
@@ -169,6 +191,7 @@ class PanelElement:
         self.solo, self.autostart = bool(self.solo), bool(self.autostart)
         self.size = _number(self.size, 10, 300)
         self.stroke = _number(self.stroke, 1 if self.kind == "line" else 0, 40)
+        self.low, self.high = _speed_range(self.low, self.high)
 
     @property
     def start_cue(self) -> Optional[float]:
@@ -232,6 +255,7 @@ class Panel:
                 for key in ("feedback", "extras", "cue", "stroke"):
                     if not e[key]:
                         del e[key]
+            p["elements"] = [_without_usual_range(e) for e in p["elements"]]
         if [(p.id, p.name) for p in self.pages] == [(1, FIRST_PAGE)]:
             d["elements"] = d.pop("pages")[0]["elements"]
         return d
@@ -247,11 +271,11 @@ def check_midi_key(key: str) -> str:
 
 
 def check_midi_binding(key: str, binding: MidiBinding) -> None:
-    """Passt die Funktion zum Bedienelement? Fader regeln Helligkeiten, Tasten lösen etwas aus."""
-    fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster")
+    """Passt die Funktion zum Bedienelement? Fader regeln Helligkeit oder Tempo, Tasten lösen etwas aus."""
+    fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster", "speed")
                                                   or binding.function in MIDI_VALUE_FUNCTIONS)
             if midicraft.is_value(key) else
-            binding.kind != "grandmaster" and binding.function in EXEC_FUNCTIONS)
+            binding.kind not in MIDI_VALUE_ONLY and binding.function in EXEC_FUNCTIONS)
     if not fits:
         raise ValueError("Diese Funktion passt nicht zu dem Bedienelement")
 

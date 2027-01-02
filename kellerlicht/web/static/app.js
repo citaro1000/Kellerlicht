@@ -946,7 +946,7 @@ function renderState() {
   if (document.activeElement !== $("gm")) { $("gm").value = state.grandmaster; $("gmv").textContent = Math.round(state.grandmaster); }
 }
 
-let speedOptions = "";
+let speedOptions = "", speedDrag = false;
 function renderSpeed() {
   const opts = refOptions("speed"), key = JSON.stringify(opts), sel = $("spd");
   if (key !== speedOptions) {
@@ -957,7 +957,8 @@ function renderSpeed() {
     sel.value = opts.some(o => o[0] === cur) ? cur : mainSpeed();
   }
   const m = speedOf(sel.value);
-  if (m && document.activeElement !== $("spdbpm")) $("spdbpm").value = m.bpm;
+  if (m && document.activeElement !== $("spdbpm") && !speedDrag) $("spdbpm").value = m.bpm;
+  if (m && !speedDrag) $("spdfader").value = m.bpm;
 }
 
 // ------------------------------------------------------------------ Bedienung
@@ -994,6 +995,9 @@ $("pgdn").addEventListener("click", () => run("Page -"));
 $("spd").addEventListener("change", () => { localStorage.setItem("kl.speed", $("spd").value); renderSpeed(); });
 $("spdbpm").addEventListener("change", (ev) => { if (ev.target.value !== "") run(`SpeedMaster ${$("spd").value} At ${Math.max(0, +ev.target.value)}`); });
 $("spdbpm").addEventListener("keydown", (ev) => { if (ev.key === "Enter") ev.target.blur(); });
+// Beim Ziehen wirkt das Tempo sofort, der Befehl beim Loslassen speichert es
+$("spdfader").addEventListener("input", (ev) => { speedDrag = true; $("spdbpm").value = ev.target.value; send({ speed: { number: +$("spd").value, bpm: +ev.target.value } }); });
+$("spdfader").addEventListener("change", (ev) => { speedDrag = false; run(`SpeedMaster ${$("spd").value} At ${ev.target.value}`); });
 $("spdtap").addEventListener("pointerdown", () => { $("spdbpm").blur(); tapSpeed(+$("spd").value); });
 $("spdtap").addEventListener("click", (ev) => { if (ev.detail === 0) tapSpeed(+$("spd").value); });   // Tastatur
 $("gm").addEventListener("input", (ev) => { $("gmv").textContent = ev.target.value; send({ grandmaster: +ev.target.value }); });

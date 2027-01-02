@@ -15,10 +15,11 @@ window.PanelView = (function () {
     n.setAttribute("data-id", e.id);
     if (e.kind === "line" || e.kind === "rect") { n.setAttribute("aria-hidden", "true"); shape(n, e); place(n, e); return n; }
     if (e.kind === "fader") {
+      n._range = e.bpm || [0, 100]; n._unit = e.bpm ? " BPM" : " %"; n._step = e.bpm ? 1 : 5;      // Tempo-Fader bringen ihren Bereich in BPM mit
       var track = add(node("div", "ptrack"), node("div", "pfill"));
       if (isWide(e)) { add(n, node("span", "plabel"), node("span", "pval"), track); n.classList.add("wide"); }
       else add(n, node("span", "pval"), track, node("span", "plabel"));
-      if (live) { n.tabIndex = 0; n.setAttribute("role", "slider"); n.setAttribute("aria-valuemin", 0); n.setAttribute("aria-valuemax", 100); }
+      if (live) { n.tabIndex = 0; n.setAttribute("role", "slider"); n.setAttribute("aria-valuemin", n._range[0]); n.setAttribute("aria-valuemax", n._range[1]); }
     } else add(n, node("span", "plabel"));
     if (e.kind === "color") {
       var thumb = node("div", "pthumb");
@@ -85,10 +86,11 @@ window.PanelView = (function () {
     n.style.left = e.x + "px"; n.style.top = e.y + "px"; n.style.width = e.w + "px"; n.style.height = e.h + "px";
   }
   function setValue(n, v) {
-    var fill = n.querySelector(".pfill");
-    if (n.classList.contains("wide")) fill.style.width = v + "%"; else fill.style.height = v + "%";
-    n.querySelector(".pval").textContent = Math.round(v) + " %";
-    if (n.hasAttribute("role")) n.setAttribute("aria-valuenow", Math.round(v));
+    var fill = n.querySelector(".pfill"), low = n._range[0], high = n._range[1], text = Math.round(v) + n._unit;
+    var part = limit((v - low) / (high - low)) * 100 + "%";      // ein eingetipptes Tempo kann außerhalb des Bereichs liegen
+    if (n.classList.contains("wide")) fill.style.width = part; else fill.style.height = part;
+    n.querySelector(".pval").textContent = text;
+    if (n.hasAttribute("role")) { n.setAttribute("aria-valuenow", Math.round(Math.max(low, Math.min(high, v)))); n.setAttribute("aria-valuetext", text); }
   }
   // Taste zum Eintippen des Tempos: zeigt unter dem Namen die BPM
   function setTempo(n, bpm) {
@@ -100,7 +102,7 @@ window.PanelView = (function () {
   function valueAt(n, ev) {
     var r = n.querySelector(".ptrack").getBoundingClientRect();
     var v = n.classList.contains("wide") ? (ev.clientX - r.left) / r.width : (r.bottom - ev.clientY) / r.height;
-    return v < .03 ? 0 : v > .97 ? 100 : Math.round(v * 100);
+    return v < .03 ? n._range[0] : v > .97 ? n._range[1] : Math.round(n._range[0] + v * (n._range[1] - n._range[0]));
   }
 
   // ---------------------------------------------------------------- Farbfeld

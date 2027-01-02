@@ -267,6 +267,11 @@ class App:
                         self.show.speed(int(req["speed_tap"]["number"])).tap(tap_gap(req["speed_tap"].get("gap")))
                     except (ParseError, KeyError, TypeError, ValueError):
                         pass
+                elif "speed" in req:     # Tempo-Regler, solange er gezogen wird. Gespeichert wird beim Loslassen per Befehl
+                    try:
+                        self.show.speed(int(req["speed"]["number"])).set_bpm(float(req["speed"]["bpm"]))
+                    except (ParseError, KeyError, TypeError, ValueError):
+                        pass
                 elif "exec_button" in req:   # Taste gedrückt/losgelassen (für Temp/Flash/Swap)
                     b = req["exec_button"]
                     try:
