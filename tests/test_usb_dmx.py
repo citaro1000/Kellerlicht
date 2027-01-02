@@ -23,8 +23,8 @@ class FakePort:
         self.closed = True
 
     def __setattr__(self, name, value):
-        if name == "break_condition":
-            self.events.append(("break", value, time.monotonic()))
+        if name == "baudrate":
+            self.events.append(("baud", value, time.monotonic()))
         super().__setattr__(name, value)
 
     def reset_input_buffer(self):
@@ -79,13 +79,15 @@ def test_open_frame_and_timing(monkeypatch):
     wait_for(lambda: port.frames().count(want) >= 3)
     out.close()
     assert out.ok and out.status == "Open DMX an COM3" and port.closed
-    ev = port.events[:len(port.events) // 3 * 3]
-    for on, off, data in zip(ev[::3], ev[1::3], ev[2::3]):
-        assert (on[:2], off[:2], data[0]) == (("break", True), ("break", False), "data")
-        assert off[2] - on[2] >= 88e-6 and data[2] - off[2] >= 8e-6
-    # nächster Break erst, wenn alle 513 Slots durch die Leitung sind
-    for data, brk in zip(ev[2::3], ev[3::3]):
-        assert brk[2] - data[2] >= 513 * 44e-6
+    ev = port.events[:len(port.events) // 4 * 4]
+    for slow, zero, fast, data in zip(ev[::4], ev[1::4], ev[2::4], ev[3::4]):
+        # Break als langsames Nullbyte: 9 Bit auf 0 (Norm: mindestens 92 µs), 2 Stoppbits auf 1 (mindestens 12 µs)
+        assert slow[0] == "baud" and 9 / slow[1] >= 92e-6 and 2 / slow[1] >= 12e-6
+        assert zero[:2] == ("data", b"\0") and fast[:2] == ("baud", 250000)
+        assert fast[2] - zero[2] >= 11 / slow[1] and len(data[1]) == 513
+    # Baudrate erst wieder wechseln, wenn alle 513 Slots durch die Leitung sind
+    for data, slow in zip(ev[3::4], ev[4::4]):
+        assert slow[2] - data[2] >= 513 * 44e-6
 
 
 def test_pro_frame(monkeypatch):
@@ -96,7 +98,7 @@ def test_pro_frame(monkeypatch):
     wait_for(lambda: b"\x7e\x06\x01\x02\x00" + b"\xff" * 512 + b"\xe7" in port.frames())
     out.close()
     assert out.status == "DMX USB Pro an COM3"
-    assert not any(e[0] == "break" for e in port.events)
+    assert not any(e[0] == "baud" for e in port.events)
 
 
 def test_replug(monkeypatch):
@@ -141,6 +143,8 @@ def test_server_outputs_universe_and_status(tmp_path, monkeypatch):
                     while (msg := await ws.receive_json())["type"] != "usb":
                         pass
             assert msg["usb"] == {"ok": True, "text": "Open DMX an COM3"}
+            app.cfg["usb_dmx"]["universe"] = 5
+            assert "im Universum 5 ist nichts gepatcht" in app.output_status()["usb"]["text"]
         assert port.closed
 
     asyncio.run(go())

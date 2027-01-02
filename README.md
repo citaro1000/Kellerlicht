@@ -433,6 +433,14 @@ Nach dem Abziehen und Wiedereinstecken läuft die Ausgabe von selbst weiter.
 **Windows:** Das Interface muss im Geräte-Manager als COM-Anschluss erscheinen, sonst den
 [VCP-Treiber von FTDI](https://ftdichip.com/drivers/vcp-drivers/) installieren.
 
+**Das Interface sendet, aber die Lampen reagieren nicht:**
+
+* Steht neben dem Zustand „ist nichts gepatcht“, passt das Universum nicht zu den Geräten in der Show.
+* Bei selbst verdrahteten RS485-Kabeln A und B tauschen: A/D+ gehört an XLR 3, B/D− an XLR 2, GND an XLR 1.
+  Die Signal-LED eines Splitters leuchtet oft auch bei vertauschten Adern.
+* Ans Ende der DMX-Leitung gehört ein Abschlusswiderstand (120 Ω).
+* Die Bauart einmal fest auf „Open DMX“ oder „DMX USB Pro“ stellen.
+
 ## FX5 USB-DMX-Interface (experimentell)
 
 Einstecken und unter **⚙ Einstellungen** bei „FX5-Interface“ einschalten. Dort steht auch, ob es gefunden wurde.
