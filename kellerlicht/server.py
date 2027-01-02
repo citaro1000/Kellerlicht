@@ -87,6 +87,7 @@ class App:
         self.panel = PanelControl(self)
         self.outputs = []                          # (Art, Universum oder None = alle, Sender)
         self.output_errors: dict[str, str] = {}    # Art -> Fehler beim Öffnen oder Senden
+        self._universes: set[int] = set()          # gepatchte Universen im letzten Bild
         self.usb: UsbDmx | None = None
         self._cid = str(uuid.uuid4())              # bleibt gleich, damit sACN-Empfänger eine Quelle sehen
         self._settings_lock = asyncio.Lock()
@@ -153,6 +154,10 @@ class App:
                 res[kind] = {"ok": False, "text": f"Universum {uni}: {text}"}
             else:
                 res[kind] = {"ok": True, "text": "sendet"}
+            universe = self.cfg[key].get("universe")
+            if res[kind] and res[kind]["ok"] and universe and self._universes and universe not in self._universes:
+                # Ohne Hinweis sähe alles richtig aus: Das Interface sendet, aber nur Nullen
+                res[kind]["text"] += f", aber im Universum {universe} ist nichts gepatcht"
         return res
 
     def replace_show(self, show: Show) -> None:
@@ -174,6 +179,7 @@ class App:
         nxt = time.monotonic()
         while True:
             frames = self.show.render()
+            self._universes = set(frames)
             for kind, only_uni, out in list(self.outputs):
                 try:
                     for uni, data in frames.items():
