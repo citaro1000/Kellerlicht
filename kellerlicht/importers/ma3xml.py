@@ -23,9 +23,9 @@ from itertools import count
 from pathlib import Path
 from typing import Iterator, Optional
 
-from ..engine import EXECUTOR_SLOTS, Cue, CueRecipe, Group, Phaser, Preset, PresetLink, Sequence, Show, SpeedMaster, Values, _without
+from ..engine import EXECUTOR_SLOTS, Cue, CueRecipe, Group, Phaser, Preset, PresetLink, Sequence, Show, SpeedMaster, Values, _match_names, _without
 from ..matricks import MAtrick, from_ma_xml
-from ..parser import PRIORITIES, ParseError, parse
+from ..parser import PRIORITIES, ParseError, parse, speed_scale
 from ..sequence_edit import carry_edits
 from ..ui_objects import Layout, LayoutElement, Macro, View, split_commands
 
@@ -78,6 +78,21 @@ _COPY = re.compile(r"copy preset\s+(\d+\.\d+)\s+at\s+(?:preset\s+)?(\d+\.\d+)", 
 
 
 _STORE_GROUP = re.compile(r'store group\s*(?:(\d+)|"([^"]*))', re.I)
+
+
+def _changed_matricks(command: str) -> set[int | str]:
+    """Verteilungen (Nummer oder Name), die der Befehl neu speichert oder ändert."""
+    found = set()
+    for line in split_commands(command) if "matricks" in command.lower() else ():
+        try:
+            cmd = parse(line)
+        except ParseError:
+            continue
+        if cmd.action in ("store_matricks", "copy_matricks", "set_matricks"):
+            found.add(cmd.params["target" if cmd.action == "copy_matricks" else "number"])
+    return found
+
+
 _SET_VARIABLE = re.compile(r'setglobalvariable\s*"([^"*]+)"\s*"([^"]*)', re.I)
 _SELECT_VARIABLE = re.compile(r"selectfixtures group\s*\$(\w+)", re.I)
 
@@ -122,6 +137,15 @@ def _numbered(container: Optional[ET.Element], tag: str) -> Iterator[tuple[int, 
             yield number, el
 
 
+def _own_phasers(container: ET.Element) -> Iterator[ET.Element]:
+    """Die <Phaser> des Objekts. Presets, auf die es verweist, liegen als Kopie darin (<DependencyExport>) und zählen nicht."""
+    for el in container:
+        if el.tag == "Phaser":
+            yield el
+        elif el.tag != "DependencyExport":
+            yield from _own_phasers(el)
+
+
 def _label(el: ET.Element) -> str:
     return " ".join(el.get("Name", "").split())       # MA trennt Zeilen im Namen mit \r
 
@@ -136,15 +160,18 @@ class _Context:
         self._filters: dict[str, tuple[Optional[frozenset[str]], bool]] = {}
         self.root = root
         self._entries: dict[int, dict[int, list[_Entry]]] = {}
+        self._shared: dict[tuple[int, int], list[_Entry]] = {}
         # Presets, die Befehle in der Datei kopieren. Nur für die Ziele merken sich Cues die Herkunft ihrer Werte.
         self.copied: set[str] = set()
         self.targets: set[str] = set()
         # Gruppen, die Makros neu speichern. Cues mit solchen Gruppen merken sich ihre Rezepte.
         self.stored: set[int] = set()
+        # Verteilungen, die Befehle ändern. Cues mit Rezepten, die sie benutzen, merken sich ihre Rezepte ebenso.
+        self.changed: set[int] = set()
         # Variablen, die ein Befehl der Datei liest. Andere zu setzen bewirkt nichts.
         self.read_variables: set[str] = set()
         self.appearances = {el.get("Name"): _appearance_color(el) for el in root.iter("Appearance")}
-        stored = set()
+        stored, changed = set(), set()
         for el in root.iter():
             command = el.get("Command") or ""
             self.read_variables |= {name.lower() for name in re.findall(r"\$(\w+)", command)}
@@ -152,15 +179,18 @@ class _Context:
                 self.copied |= {source, target}
                 self.targets.add(target)
             stored |= {name or number for number, name in _STORE_GROUP.findall(command)}
+            changed |= _changed_matricks(command)
         for pool in root.findall("Pool"):
             self._index_pool(pool)
         for ref in stored:
             obj, num = self.lookup(f"Default.Groups.{ref}")
             if obj is not None:
                 self.stored.add(int(num.rsplit(".", 1)[-1]))
-        for sel in root.iter("StandardRecipe") if self.stored else ():
-            if self.group_number(sel) in self.stored:
-                self.copied.add(self.preset_ref(sel.get("Values")))
+        names = {n: _label(el) for pool in root.findall("Pool") for n, el in _numbered(pool.find("MAtricks"), "MAtrick")}
+        for ref in changed:
+            self.changed |= {ref} if isinstance(ref, int) else set(_match_names(names, ref))
+        for cue in root.iter("Cue") if self.stored or self.changed else ():
+            self.copied |= {self.preset_ref(rec.get("Values")) for rec in self.live_recipes(cue)}
         for dep in root.iter("Dependency"):
             obj = next(iter(dep), None)
             if obj is None or not dep.get("Address"):
@@ -212,6 +242,18 @@ class _Context:
                     preset.set("PresetMode", mode)
             add(f"PresetPools.{presets.get('Name', '')}", presets, "Preset")
 
+    def live_recipes(self, cue: ET.Element) -> list[ET.Element]:
+        """Rezepte, die KellerLicht später neu berechnen können muss, weil Befehle ihre Gruppe oder Verteilung ändern."""
+        recipes = [r for r in cue.iterfind("./Part/StandardRecipe") if r.get("Enabled", "Yes") == "Yes" and self.group_number(r)]
+        if any(self.matricks_number(r) in self.changed for r in recipes):
+            return recipes          # alle, damit beim Rechnen ihre Reihenfolge stimmt
+        return [r for r in recipes if self.group_number(r) in self.stored]
+
+    def matricks_number(self, recipe: ET.Element) -> int:
+        obj, num = self.lookup(recipe.get("MAtricks"))
+        last = num.rsplit(".", 1)[-1]
+        return int(last) if obj is not None and obj.tag == "MAtrick" and last.isdigit() else 0
+
     def group_number(self, recipe: ET.Element) -> int:
         obj, num = self.lookup(recipe.get("Selection"))
         last = num.rsplit(".", 1)[-1]
@@ -244,12 +286,10 @@ class _Context:
                 preset, _ = self.lookup(rec.get("Values"))
                 if group is None or preset is None or not cooked:
                     continue
-                entries, universal = self.entries_by_fixture(preset), _is_universal(preset)
+                entries = self.entries_by_fixture(preset)
                 attrs = {e.attr for own in entries.values() for e in own}
                 done = {fid for fid, attr in cooked if attr in attrs}
-                wanted = set(_recipe_places(self, rec, group, None))
-                if not universal:
-                    wanted &= set(entries)
+                wanted = {fid for fid in _recipe_places(self, rec, group, None) if self.entries_for(preset, fid)}
                 if done and not wanted <= done:
                     return False
                 seen = seen or bool(done & wanted)
@@ -289,10 +329,35 @@ class _Context:
             self._entries[id(container)] = out
         return self._entries[id(container)]
 
+    def entries_for(self, preset: ET.Element, fid: int) -> list["_Entry"]:
+        """Was das Preset für dieses Fixture enthält: eigene Werte, sonst je nach Modus die eines anderen Geräts.
+
+        Bei „Global“ zählen nur Geräte vom gleichen Typ (oder von unbekanntem, weil nicht gepatcht), bei „Universal“
+        alle, das passendste zuerst. Einträge, die MA als „Selective“ speichert, gelten immer nur für ihr Gerät.
+        """
+        key = id(preset), fid
+        if key not in self._shared:
+            entries, mode, show = self.entries_by_fixture(preset), preset.get("PresetMode"), self.show
+            found = entries.get(fid) or []
+            if not found and mode in ("Universal", "Global"):
+                mine = show.patch.get(fid)
+                sources = {f: shared for f, own in entries.items() if (shared := [e for e in own if not e.selective])}
+                if mine is None:          # noch nicht gepatcht: der erste Eintrag je Attribut
+                    found = list({e.attr: e for own in reversed(sources.values()) for e in reversed(own)}.values())
+                else:
+                    def distance(f: int) -> int:
+                        p = show.patch.get(f)
+                        return 2 if p is None else 3 if p.type_name != mine.type_name else int(p.mode != mine.mode)
+
+                    order = sorted((f for f in sources if mode == "Universal" or distance(f) < 3), key=distance)
+                    found = next((m for f in order if (m := [e for e in sources[f] if show.match_attribute(fid, e.attr)])), [])
+            self._shared[key] = found
+        return self._shared[key]
+
     def phaser_values(self, container: ET.Element) -> list["_Entry"]:
         """Alle <Phaser>-Einträge eines Presets oder Cue-Parts."""
         out = []
-        for ph in container.iter("Phaser"):
+        for ph in _own_phasers(container):
             if ph.get("IDType", "0") != "0":
                 self.res.notes["Werte für Nicht-Fixture-Objekte übersprungen"] += 1
                 continue
@@ -330,7 +395,8 @@ class _Context:
                            if st.get(k + "SplineType") != "Free"),
                 leaving=curve("Accel"), arriving=curve("Decel"),
                 phase=_ma_number(ph.get("Phase")), preset=self.preset_ref(ph.get("AbsPreset")),
-                refs=self._step_refs(steps), speed_master=self.speed_master(ph.get("SpeedMaster"))))
+                refs=self._step_refs(steps), speed_master=self.speed_master(ph.get("SpeedMaster")),
+                selective=ph.get("Selective") == "Selective"))
         return out
 
     def curve(self, show: Show, fid: int, e: "_Entry", attr: str, relative: bool) -> tuple[tuple, tuple]:
@@ -449,6 +515,7 @@ class _Entry:
     refs: tuple[str, ...] = ()       # dasselbe je Step
     leaving: tuple[Optional[float], ...] = ()      # Griffe der Kurve, siehe Phaser.leaving
     arriving: tuple[Optional[float], ...] = ()
+    selective: bool = False   # gilt nur für dieses Gerät, auch in einem Preset für alle
 
     def mirrored(self, sign: int) -> "_Entry":
         """Andersherum (-1) oder still in der Mitte (0). Grad zählen ab der Mitte, Prozent von 0 bis 100."""
@@ -459,33 +526,6 @@ class _Entry:
                        relative=[turn(v, 0.0) for v in self.relative], refs=(),
                        leaving=tuple(None if v is None else v * sign for v in self.leaving),
                        arriving=tuple(None if v is None else v * sign for v in self.arriving))
-
-
-def _is_universal(preset: ET.Element) -> bool:
-    return preset.get("PresetMode") in ("Universal", "Global")
-
-
-def _generic(entries: dict[int, list[_Entry]]) -> list[_Entry]:
-    """Werte eines universellen Presets für Fixtures ohne eigene Werte: der erste Eintrag je Attribut."""
-    seen: dict[str, _Entry] = {}
-    for own in entries.values():
-        for e in own:
-            seen.setdefault(e.attr, e)
-    return list(seen.values())
-
-
-def _for_fixture(show: Show, entries: dict[int, list[_Entry]], fid: int) -> list[_Entry]:
-    """Werte eines universellen Presets für ein Fixture ohne eigene: vom gleichen Gerätetyp, sonst vom ersten passenden."""
-    if fid not in show.patch:
-        return _generic(entries)
-    mine = show.patch[fid]
-    same = [f for f in entries if f in show.patch and (show.patch[f].type_name, show.patch[f].mode)
-            == (mine.type_name, mine.mode)]
-    for source in same + list(entries):
-        found = [e for e in entries[source] if show.match_attribute(fid, e.attr)]
-        if found:
-            return found
-    return []
 
 
 def _group(number: int, el: ET.Element, label: str) -> Group:
@@ -543,8 +583,8 @@ class _Links:
     def __init__(self, targets: set[str]):
         self.targets = targets
         self.owner: dict[tuple[int, str], str] = {}
-        # Preset -> Phase, gespiegelte Attribute und Richtung je Fixture aus dem Rezept
-        self.places: dict[str, dict[int, tuple[float, str, int]]] = {}
+        # Preset -> Phase, gespiegelte Attribute, Richtung und Tempo je Fixture aus dem Rezept
+        self.places: dict[str, dict[int, tuple[float, str, int, float]]] = {}
 
     def set(self, fid: int, attr: str, preset: str) -> None:
         if preset in self.targets:
@@ -556,29 +596,37 @@ class _Links:
         attrs: dict[tuple[str, int], set[str]] = {}
         for (fid, attr), preset in self.owner.items():
             attrs.setdefault((preset, fid), set()).add(attr)
-        groups: dict[tuple[str, tuple[str, ...], str], list[tuple[int, float, int]]] = {}
+        groups: dict[tuple[str, tuple[str, ...], str], list[tuple[int, float, int, float]]] = {}
         for (preset, fid), names in attrs.items():
-            phase, mirror, sign = self.places.get(preset, {}).get(fid, (0.0, "", 1))
-            groups.setdefault((preset, tuple(sorted(names)), mirror), []).append((fid, phase, sign))
-        return [PresetLink(preset, [fid for fid, _, _ in found], list(names), [phase for _, phase, _ in found],
-                           mirror, [sign for _, _, sign in found] if mirror else [])
+            phase, mirror, sign, speed = self.places.get(preset, {}).get(fid, (0.0, "", 1, 0.0))
+            groups.setdefault((preset, tuple(sorted(names)), mirror), []).append((fid, phase, sign, speed))
+        return [PresetLink(preset, [x[0] for x in found], list(names), [x[1] for x in found],
+                           mirror, [x[2] for x in found] if mirror else [],
+                           [x[3] for x in found] if any(x[3] for x in found) else [])
                 for (preset, names, mirror), found in groups.items()]
 
 
 def _recipe_matrick(ctx: _Context, rec: ET.Element) -> MAtrick:
-    attrs: dict[str, str] = {}
+    """Verteilung des Rezepts: die aus dem Pool, auf die es verweist, samt seinen eigenen Angaben."""
     ref, _ = ctx.lookup(rec.get("MAtricks"))
-    if ref is not None:
-        attrs.update(ref.attrib)
-    own = {k: v for k, v in rec.attrib.items() if k.startswith(("X", "Y", "Phase", "Invert")) and v not in ("None", "")}
-    if "PhaserTransform" not in own:      # dann stammt das Spiegeln samt Schaltern aus dem MAtricks-Objekt
-        own = {k: v for k, v in own.items() if v != "No"}
-    return from_ma_xml(attrs | own)
+    return from_ma_xml({} if ref is None else ref.attrib).overridden(from_ma_xml(rec.attrib))
+
+
+def _cue_recipe(ctx: _Context, rec: ET.Element, preset: str, names: Optional[frozenset[str]]) -> CueRecipe:
+    source = ctx.matricks_number(rec)
+    if source in ctx.changed:
+        matrick = {k: v for k, v in asdict(from_ma_xml(rec.attrib)).items() if v is not None and k != "label"}
+    else:
+        source, full = 0, _recipe_matrick(ctx, rec)
+        unused = {"invert", "y_invert"} if not full.mirror else set()
+        matrick = {k: v for k, v in asdict(full).items() if k not in unused and (v or isinstance(v, float))}
+    return CueRecipe(ctx.group_number(rec), preset, matrick, sorted(names or ()),
+                     ctx.speed_master(rec.get("SpeedMasterOverride")), source)
 
 
 def _recipe_places(ctx: _Context, rec: ET.Element, group: ET.Element,
-                   preset: Optional[ET.Element]) -> dict[int, tuple[float, str, int]]:
-    """Fixtures des Rezepts nach der Unterauswahl der MAtricks: Phasenversatz, gespiegelte Attribute und Richtung."""
+                   preset: Optional[ET.Element]) -> dict[int, tuple[float, str, int, float]]:
+    """Fixtures des Rezepts nach der Unterauswahl: Phasenversatz, gespiegelte Attribute, Richtung, Tempo (0 = Preset)."""
     places = _group(0, group, "").places()
     matrick, grid = _recipe_matrick(ctx, rec), list(places.values())
     signs, mirror = matrick.signs(grid), ""
@@ -586,8 +634,8 @@ def _recipe_places(ctx: _Context, rec: ET.Element, group: ET.Element,
         entries = [e for own in ctx.entries_by_fixture(preset).values() for e in own]
         moving = {e.attr for e in entries if len(e.steps or e.relative) > 1}    # siehe Preset.mirrored
         mirror = " ".join(n for n in matrick.mirror.split() if not moving or n in moving)
-    return {fid: (phase, mirror, sign if mirror else 1)
-            for fid, phase, sign in zip(places, matrick.spread(grid), signs) if phase is not None}
+    return {fid: (phase, mirror, sign if mirror else 1, speed or 0.0)
+            for fid, phase, sign, speed in zip(places, matrick.spread(grid), signs, matrick.speeds(grid)) if phase is not None}
 
 
 def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
@@ -602,16 +650,15 @@ def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
         if rec.get("Selection") and rec.get("Values") and not cooked:
             ctx.res.notes["Rezept ohne mitexportierte Gruppe/Preset übersprungen"] += 1
         return
-    entries = ctx.entries_by_fixture(preset)
-    universal = _is_universal(preset)
     places = _recipe_places(ctx, rec, group, preset)
-    spread = {fid: phase for fid, (phase, _, _) in places.items()}
+    spread = {fid: phase for fid, (phase, _, _, _) in places.items()}
     picked = [(fid, e.mirrored(sign) if sign != 1 and e.attr in mirror.split() else e)
-              for fid, (_, mirror, sign) in places.items()
-              for e in entries.get(fid) or (_for_fixture(show, entries, fid) if universal else [])
+              for fid, (_, mirror, sign, _) in places.items()
+              for e in ctx.entries_for(preset, fid)
               if names is None or e.attr.lower() in names]
     if override := ctx.speed_master(rec.get("SpeedMasterOverride")):
         picked = [(fid, replace(e, speed_master=override)) for fid, e in picked]
+    picked = [(fid, replace(e, speed=places[fid][3]) if places[fid][3] else e) for fid, e in picked]
     if cooked:          # MA lässt beim Berechnen auch einzelne Geräte aus
         picked = [(fid, e) for fid, e in picked if (fid, e.attr) not in cooked]
     _add(ctx, show, values, phasers, picked, spread if any(spread.values()) else None,
@@ -621,7 +668,9 @@ def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
 def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Element) -> Optional[Preset]:
     vals: Values = {}
     entries = ctx.entries_by_fixture(obj)
-    universal = _is_universal(obj)
+    shared = [e for own in entries.values() for e in own if not e.selective]
+    universal = obj.get("PresetMode") == "Universal" and bool(shared)
+    mixed = not universal or any(e.selective for own in entries.values() for e in own)
     keep = f"{ptype}.{number}" in ctx.copied      # auch leere oder freigebende Presets lassen sich kopieren
     for fid, own in entries.items():
         for e in own:
@@ -630,15 +679,15 @@ def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Ele
                 vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
     # Mehrstufige Einträge als Phaser
     moving = [(fid, e) for fid, own in entries.items() if fid in show.patch for e in own if len(e.steps) > 1 or e.relative]
-    if universal:
-        # Grad-Werte und Phaser hängen vom Gerät ab: für jedes passende Fixture einzeln eintragen
+    if shared:
+        # Grad-Werte, Phaser und was nicht für alle gilt, hängt vom Gerät ab: für jedes passende Fixture einzeln eintragen
         for fid in show.patch:
             if fid in entries:
                 continue
-            found = _for_fixture(show, entries, fid)
-            if any(e.steps and e.steps[0].function for e in found):
+            found = ctx.entries_for(obj, fid)
+            if mixed or any(e.steps and e.steps[0].function for e in found):
                 for e in found:
-                    if (resolved := ctx.resolve(show, fid, e)) and resolved[1][0] is not None:
+                    if (resolved := ctx.resolve(show, fid, e)) and (resolved[1][0] is not None or keep and mixed):
                         vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
             moving += [(fid, e) for e in found if len(e.steps) > 1 or e.relative]
     phasers: list[Phaser] = []
@@ -664,17 +713,11 @@ def _cue_commands(ctx: _Context, show: Show, text: str) -> list[str]:
     return known if useful else []
 
 
-def _speed_scale(text: Optional[str]) -> float:
-    """SpeedScale der Sequenz: One, Mul2, Div4 …"""
-    m = re.fullmatch(r"(Mul|Div)([1-9]\d*)", text or "")
-    return 1.0 if not m else float(m[2]) if m[1] == "Mul" else 1.0 / int(m[2])
-
-
 def _read_sequence(ctx: _Context, show: Show, seq_el: ET.Element, number: int) -> Sequence:
     priority = seq_el.get("Priority")
     seq = Sequence(number, label=_label(seq_el), tracking=seq_el.get("Tracking") != "No",
                    priority=priority if priority in PRIORITIES else "LTP",
-                   speed_master=ctx.speed_master(seq_el.get("SpeedMaster")), speed_scale=_speed_scale(seq_el.get("SpeedScale")),
+                   speed_master=ctx.speed_master(seq_el.get("SpeedMaster")), speed_scale=speed_scale(seq_el.get("SpeedScale") or "") or 1.0,
                    color=ctx.appearances.get(seq_el.get("Appearance"), ""))
     tracked: set[tuple[int, str]] = set()
     for cue_el in seq_el.findall("Cue"):
@@ -684,6 +727,7 @@ def _read_sequence(ctx: _Context, show: Show, seq_el: ET.Element, number: int) -
         values: Values = {}
         phasers: list[Phaser] = []
         fade, color, commands, recipes, links = 0.0, "", [], [], _Links(ctx.targets)
+        live = {id(rec) for rec in ctx.live_recipes(cue_el)} if ctx.stored or ctx.changed else set()
         for i, part in enumerate(cue_el.findall("Part")):
             if i == 0:
                 fade = _number(part.get("CueInFade")) or 0.0
@@ -698,15 +742,12 @@ def _read_sequence(ctx: _Context, show: Show, seq_el: ET.Element, number: int) -
                     if selection is not None:
                         preset, _ = ctx.lookup(rec.get("Values"))
                         links.places.setdefault(ref, {}).update(_recipe_places(ctx, rec, selection, preset))
-                group = ctx.group_number(rec) if ctx.stored and rec.get("Enabled", "Yes") == "Yes" else 0
                 names, certain = ctx.recipe_filter(rec)
-                if names is not None and ref not in ctx.targets and group in ctx.stored and ref:
+                if names is not None and ref not in ctx.targets and id(rec) in live and ref:
                     preset, _ = ctx.lookup(rec.get("Values"))             # nur, was das Preset auch enthält
                     names &= {e.attr.lower() for own in ctx.entries_by_fixture(preset).values() for e in own}
-                if group in ctx.stored and ref and certain and names != frozenset():
-                    matrick = {k: v for k, v in asdict(_recipe_matrick(ctx, rec)).items() if v is not None and v != ""}
-                    recipes.append(CueRecipe(group, ref, matrick, sorted(names or ()),
-                                             ctx.speed_master(rec.get("SpeedMasterOverride"))))
+                if id(rec) in live and ref and certain and names != frozenset():
+                    recipes.append(_cue_recipe(ctx, rec, ref, names))
                 _apply_recipe(ctx, show, rec, values, phasers, links, cooked)
             for data in part.findall("PresetData"):   # gespeicherte Werte gewinnen gegen Rezepte
                 _add(ctx, show, values, phasers, [(e.fid, e) for e in ctx.phaser_values(data)], links=links)
@@ -872,7 +913,9 @@ def _import_layouts(ctx: _Context, show: Show, pool: ET.Element, macros: dict[in
         n = _place(show.layouts, number, label)
         show.layouts[n] = Layout(n, label, cols, rows, elements=[
             LayoutElement(kind, target, x=round((x - left) / cell), y=round((top - y - h) / cell),
-                          w=max(1, round(w / cell)), h=max(1, round(h / cell)), label=_label(item))
+                          w=max(1, round(w / cell)), h=max(1, round(h / cell)),
+                          label=_label(item) or (_label(ctx.lookup(item.get("Object") or item.get("Assign"))[0])
+                                                 if kind == "command" else ""))
             for (kind, target), item, x, y, w, h in found])
         ctx.res.layouts.append(n)
         main = f"layout:{n}"                     # ohne View wäre das Layout in der Oberfläche nicht zu finden
@@ -895,6 +938,8 @@ def _layout_ref(ctx: _Context, show: Show, addr: Optional[str], macros: dict[int
         return "sequence", str(number)
     if obj.tag == "Macro" and number in macros:
         return "macro", str(macros[number])
+    if obj.tag == "MAtrick" and number in show.matricks_pool:
+        return "command", f"MAtricks {number}"
     if obj.tag == "Preset":
         parts = _norm(addr).split(".")
         ptype = POOL_TYPES.get(parts[parts.index("presetpools") + 1]) if "presetpools" in parts else None

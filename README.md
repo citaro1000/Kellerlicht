@@ -164,9 +164,12 @@ Schlüsselwörter dürfen abgekürzt werden (`f 1 t 4 at full`).
 | `Phaser Steps 100 0 50 Speed 120 Trans 0 Width 50` | Step-Phaser: Werte laufen zyklisch durch die Steps (Trans = weicher Übergang in %, Width = Leuchtanteil beim Dimmer) |
 | `Phaser … Phase 0 Thru 360` | Phasenverteilung über die Auswahl |
 | `Phaser Off` | Phaser im Programmer löschen |
-| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | Verteilung im Programmer: wie sich die Phasen neuer Phaser auf die Auswahl verteilen (Blöcke, Gruppen, Flügel, Zufall) |
+| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | Verteilung im Programmer: wie sich die Phasen neuer Phaser auf die Auswahl verteilen (Blöcke, Gruppen, Flügel, Zufall). `ClearAll` setzt sie ebenfalls zurück |
 | `Phase 0 Thru 180` | Phasenbereich der Verteilung |
-| `MAtricks 5` | gespeicherte Verteilung laden (z. B. aus einer übernommenen Show) |
+| `MAtricks 5` | gespeicherte Verteilung laden (z. B. aus einer übernommenen Show), ergänzt die aktuelle |
+| `Store MAtricks 5` | aktuelle Verteilung speichern (`/Merge` ergänzt nur). Aus grandMA3 übernommene Cues, die sie benutzen, ändern sich mit |
+| `Copy MAtricks 5 At "Pars *"` | Verteilung in andere kopieren, auch in alle mit passendem Namen (`/Merge` ergänzt) |
+| `Set MAtricks 5 Property "XWings" "2"` | eine einzelne Eigenschaft einer Verteilung ändern, mit den Namen aus grandMA3 |
 | `Store Group 1 Label "Links"` / `Group 1 At 50` / `Delete Group 1` | Gruppen |
 | `Store Preset 4.1 Label "Rot"` | Preset aus dem Programmer (nur Werte des Typs, z. B. 4 = Color) |
 | `Preset 4.1` / `Fixture 1 Thru 4 At Preset 4.1` | Preset auf Auswahl anwenden |
@@ -390,6 +393,7 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 
 * **Übernommen** werden Patch mit GDTF-Dateien, Gruppen, Presets, Sequenzen, Verteilungen (MAtricks), Layouts, die Belegung der
   Executor 201 bis 215 und Makros, deren Befehle KellerLicht alle kennt. Pan/Tilt in Grad wird mit den Gerätedaten umgerechnet.
+  Ist im Patch `DMX Invert Pan` oder `DMX Invert Tilt` eingeschaltet, gibt KellerLicht den Kanal ebenfalls umgekehrt aus.
 * Befehle in Cues laufen mit, soweit KellerLicht sie kennt, zum Beispiel `Goto Cue "Rot" Sequence "Farbe"`.
 * Tasten, die Gruppen zusammensetzen (Variablen setzen, dann `SelectFixtures Group $Wahl` und `Store Group`), arbeiten
   auch in KellerLicht. Ihre Stellung steht nicht im Export, KellerLicht liest sie aus dem Inhalt der Gruppen ab. Die Taste
@@ -399,9 +403,12 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 * Bewegungen wie Kreis oder Acht laufen mit ihrer Kurve, sofern deren Griffe in grandMA3 auf `Free` stehen. Andere
   Kurven laufen weich oder gerade. Spiegeln (`Mirror` mit `Invert` in Flügeln, Blöcken oder Gruppen) dreht Pan oder Tilt
   auch dann um, wenn KellerLicht ein Rezept selbst berechnet, z. B. nachdem eine Taste die Gruppe neu gespeichert hat.
-* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Store MAtricks` und eigene Zeiten einzelner Werte.
+* Tasten, die eine Verteilung umspeichern (`MAtricks 3`, dann `Store MAtricks 5 /Merge`, oder `Set MAtricks …`), ändern
+  die Cues sofort mit, deren Rezepte sie benutzen. Kacheln von Verteilungen kommen mit ins Layout und wählen sie aus.
+  Wie in grandMA3 ergänzt `/Merge` nur: Ein Schalter wie `XinvW` geht erst mit `Set MAtricks 5 Property "XinvW" "No"` aus.
+* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Assign MAtricks` und eigene Zeiten einzelner Werte.
   Rezepte kommen mit den Werten vom Zeitpunkt des Exports und ändern sich nur, wenn ein Befehl der Show ihr Preset mit
-  `Copy Preset` ersetzt oder ihre Gruppe mit `Store Group` neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders
+  `Copy Preset` ersetzt oder ihre Gruppe oder Verteilung neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders
   aus als in grandMA3.
   Nach dem Übertragen steht im Show-Fenster, was fehlt.
 * **Laden:** Die Übertragung legt die Show nur ab. In der Oberfläche erscheint dann oben *Jetzt laden*.
@@ -415,14 +422,15 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 
 * **Patch:** in grandMA3 (auch onPC) den Patch als **MVR** exportieren und in der Oberfläche unter
   „Patch aus MVR“ hochladen. Die enthaltenen GDTF-Dateien landen automatisch in der Bibliothek,
-  Fixture-IDs, Modi und Adressen werden übernommen. Der bisherige Patch wird ersetzt.
+  Fixture-IDs, Modi, Adressen und umgekehrtes Pan oder Tilt werden übernommen. Der bisherige Patch wird ersetzt.
   Fixtures ohne Adresse (z. B. Dummies für Plugins) bleiben erhalten, geben aber kein DMX aus.
   Generische Gerätetypen wie „LED - RGBA“, die ohne Attributnamen exportiert werden, bekommen ihre
   Farbkanäle aus dem Namen (R, G, B, A …).
 * **Sequenzen:** in grandMA3 `Export Sequence 1 "name"` und die XML-Datei unter „Sequenz aus grandMA3“
   hochladen. Übernommen werden Cues (Nummer, Name, Fade), gespeicherte Werte, Rezepte
   (Gruppe × Preset) sowie die mitexportierten Gruppen und Presets, sofern ihr Pool-Platz frei ist.
-  Universal-Presets wirken auf alle passenden Fixtures, `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
+  Universal-Presets wirken auf alle passenden Fixtures, Global-Presets auf alle vom gleichen Typ. Werte, die grandMA3 darin
+  nur für ein Gerät gespeichert hat, gelten nur dort. `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
   Mehrstufige Phaser werden zu Step-Phasern, verteilt nach den MAtricks des Rezepts; diese
   lassen sich danach auch mit `MAtricks 5` laden. Werte in Grad (Pan/Tilt) brauchen den vorher importierten Patch.
   Noch nicht übernommen: Befehle, die KellerLicht nicht kennt. Der Import meldet, was er weggelassen hat.

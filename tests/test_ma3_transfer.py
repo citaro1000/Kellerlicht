@@ -696,3 +696,27 @@ def test_dimmer_with_strobe_in_same_channel(tmp_path):
     again = Show(show.library)
     again.load_data(old.to_json())                         # nur einmal umrechnen
     assert again.sequences[1].cues[1.0].values[1]["Dimmer"] == 100
+
+
+def test_preset_scope(files):
+    """Welche Geräte ein Preset füllt: „Selective“ nur das gespeicherte, „Global“ den gleichen Typ, „Universal“ alle."""
+    show = Show(Library(files / "lib"))
+    show.execute('Patch Fixture 1 Thru 3 Type "Dimmer" Address 1.1')
+    show.execute('Patch Fixture 4 Thru 5 Type "RGBW Par" Address 1.101')
+    def ph(fid, value, scope):
+        return f'<Phaser IDType="0" ID="{fid}" Attribute="Dimmer" Selective="{scope}"><Step Absolute="{value}"/></Phaser>'
+    presets = "".join(f'<Preset Name="{mode}" PresetMode="{mode}"><PresetData>{ph(1, 10, "Selective")}{ph(2, 20, "Global")}'
+                      '</PresetData></Preset>' for mode in ("Selective", "Global", "Universal"))
+    presets += f'<Preset Name="Eins" PresetMode="Universal"><PresetData>{ph(1, 10, "Selective")}</PresetData></Preset>'
+    items = "".join(f'<Item IDType="0" ID="{n}"/>' for n in range(1, 6))
+    cues = "".join(f'<Cue No="{n}"><Part><StandardRecipe Selection="Default.Groups.Alle" '
+                   f'Values="Default.PresetPools.Dimmer.{name}"/></Part></Cue>'
+                   for n, name in enumerate(("Selective", "Global", "Universal", "Eins"), 1))
+    _sequences(show, files, f"""<PresetPools><Presets Name="Dimmer">{presets}</Presets></PresetPools>
+      <Groups><Group Name="Alle"><SelectionData>{items}</SelectionData></Group></Groups>
+      <Sequences><Sequence Name="Licht">{cues}</Sequence></Sequences>""")
+    own, same, every = {1: 10, 2: 20}, {1: 10, 2: 20, 3: 20}, {1: 10, 2: 20, 3: 20, 4: 20, 5: 20}
+    for number, wanted in enumerate((own, same, every, {1: 10}), 1):
+        cue, preset = show.sequences[1].cues[number], show.presets[(1, number)]
+        assert {fid: v["Dimmer"] for fid, v in cue.values.items()} == wanted
+        assert {fid: v["Dimmer"] for fid in show.patch if (v := preset.values_for(show, fid))} == wanted

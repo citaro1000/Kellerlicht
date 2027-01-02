@@ -18,7 +18,7 @@ from .fixtures import FixtureType, Library
 from .matricks import MAtrick
 from .ui_objects import (EXEC_FUNCTIONS, PANEL_HELP, Layout, Macro, MidiBinding, Panel, View,
                          add_missing_builtin_views, check_midi_key, default_views, dump, parse_macro_text)
-from .parser import PRESET_TYPES, PRIORITIES, SHOW_ACTIONS, Command, ParseError, parse
+from .parser import PRESET_TYPES, PRIORITIES, SHOW_ACTIONS, Command, ParseError, parse, speed_scale
 from .ui_objects import split_commands
 
 Values = dict[int, dict[str, float]]   # fid -> attribut -> 0..100 %
@@ -31,6 +31,11 @@ class Patched:
     mode: str
     universe: int
     address: int
+    invert: str = ""          # Attribute, deren DMX-Ausgabe umgekehrt ist, z. B. "Pan Tilt" bei hängenden Lampen
+
+    def to_dict(self) -> dict:
+        """Zum Speichern: `invert` nur, wenn belegt, sonst gälten ältere Shows als geändert."""
+        return {k: v for k, v in asdict(self).items() if k != "invert" or v}
 
 
 @dataclass
@@ -225,12 +230,13 @@ class Cue:
 
 @dataclass
 class CueRecipe:
-    """Rezept aus grandMA3 (Gruppe × Preset). Speichert jemand die Gruppe neu, wird es neu berechnet."""
+    """Rezept aus grandMA3 (Gruppe × Preset). Speichert jemand die Gruppe oder die Verteilung neu, wird es neu berechnet."""
     group: int
     preset: str                                         # "4.1"
     matricks: dict = field(default_factory=dict)
     attributes: list[str] = field(default_factory=list)   # Filter: nur diese Attribute des Presets, leer = alle
     speed_master: int = 0                                 # ersetzt den der Phaser
+    source: int = 0                                       # Nummer der Verteilung, die `matricks` nur ergänzt, 0 = keine
 
     def to_dict(self) -> dict:
         return {k: v for k, v in asdict(self).items() if k in ("group", "preset", "matricks") or v}
@@ -245,15 +251,17 @@ class PresetLink:
     phases: list[float] = field(default_factory=list)   # Versatz je Fixture, falls das Preset ein Phaser ist
     mirror: str = ""                                    # gespiegelte Attribute, siehe MAtrick
     signs: list[int] = field(default_factory=list)      # dazu je Fixture 1, -1 oder 0
+    speeds: list[float] = field(default_factory=list)   # eigenes Tempo je Fixture, 0 = das des Presets
 
     def to_dict(self) -> dict:
-        return {k: v for k, v in asdict(self).items() if k not in ("mirror", "signs") or v}
+        return {k: v for k, v in asdict(self).items() if k not in ("mirror", "signs", "speeds") or v}
 
     def keep(self, wanted: Callable[[int], bool]) -> None:
         """Nur diese Fixtures folgen dem Preset weiter."""
         at = [i for i, fid in enumerate(self.fixtures) if wanted(fid)]
         self.phases = [self.phases[i] for i in at] if self.phases else []
         self.signs = [self.signs[i] for i in at] if self.signs else []
+        self.speeds = [self.speeds[i] for i in at] if self.speeds else []
         self.fixtures = [self.fixtures[i] for i in at]
 
     def sign(self, fid: int, attr: str) -> int:
@@ -312,7 +320,7 @@ class Preset:
     number: int
     values: Values = field(default_factory=dict)
     label: str = ""
-    universal: bool = False   # wie MA "Universal"/"Global": gilt auch für Fixtures ohne eigene Werte
+    universal: bool = False   # wie MA "Universal": gilt auch für Fixtures ohne eigene Werte
     phasers: list[Phaser] = field(default_factory=list)   # gehen für ihre Fixtures und Attribute vor `values`
     relative: list[Phaser] = field(default_factory=list)  # Bewegungen um den Wert herum, ersetzen keine festen Werte
 
@@ -496,7 +504,8 @@ class Show:
         else:
             msg = run(cmd)
         # Aus Cues und Makros heraus sind das Zustände im Betrieb, dafür nicht jedes Mal die Show schreiben
-        live = self._macro_depth and cmd.action in ("label_sequence", "copy_preset", "store_group", "speed")
+        live = self._macro_depth and cmd.action in ("label_sequence", "copy_preset", "store_group", "store_matricks",
+                                                      "copy_matricks", "set_matricks", "speed")
         if cmd.action not in RUNTIME_ACTIONS and not live:
             self.save()
         for cb in self.listeners:
@@ -1010,47 +1019,93 @@ class Show:
 
     def _refresh_group(self, number: int, before: list[int]) -> None:
         """Berechnet die Rezepte der Gruppe neu: Werte weg von den alten Fixtures, hin zu den neuen."""
-        places = {f: c for f, c in self.groups[number].places().items() if f in self.patch}
-        old = [f for f in before if f in self.patch]
-        gone = set(old)
         contents: dict[str, dict[tuple, dict]] = {}
         for s in self.sequences.values():
             for cue in s.cues.values():
-                recipes = [(r, p) for r in cue.recipes if r.group == number
-                           and (p := self.presets.get(tuple(map(int, r.preset.split("."))))) is not None]
-                if not recipes:
+                self._recook(cue, [r for r in cue.recipes if r.group == number], {number: before}, contents)
+
+    def _refresh_matricks(self, before: dict[int, MAtrick]) -> int:
+        """Berechnet die Rezepte neu, bei denen diese Verteilungen (mit bisherigem Inhalt) jetzt anders wirken.
+
+        Die übrigen behalten, was grandMA3 berechnet hat. Liefert die Zahl der geänderten Cues."""
+        known: dict[tuple, bool] = {}
+
+        def differs(r: CueRecipe) -> bool:
+            key = (r.source, r.group, r.preset, *r.matricks.items())
+            if key not in known:
+                known[key] = self._spread(r, before[r.source]) != self._spread(r, self.matricks_pool[r.source])
+            return known[key]
+
+        contents: dict[str, dict[tuple, dict]] = {}
+        changed = 0
+        fixtures = {n: set(g.fixtures) for n, g in self.groups.items()}
+        for s in self.sequences.values():
+            for cue in s.cues.values():
+                hit = {id(r) for r in cue.recipes if r.source in before and r.group in fixtures and differs(r)}
+                if not hit:
                     continue
-                presets, drop, shifted = {r.preset for r, _ in recipes}, set(), set()
-                for r, p in recipes:
-                    cache = contents.setdefault(r.preset, {})
-                    link = PresetLink(r.preset, old)
-                    drop |= {(fid, a) for fid in old for a in self._cached_content(link, p, fid, cache)
-                             if self._passes(r, fid, a, cache)}
-                    shifted |= {(fid, x.attribute) for x in p.relative for fid in old
-                                if self._passes(r, fid, x.attribute, cache)}
-                for link in cue.links:
-                    if link.preset in presets:
-                        drop |= {(f, a) for f in link.fixtures if f in gone for a in link.attributes}
-                        link.keep(lambda f: f not in gone)
-                for fid, attr in drop:
-                    cue.values.get(fid, {}).pop(attr, None)
-                cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in drop)
-                cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in shifted, relative=True)
-                fresh: list[PresetLink] = []
-                for r, p in recipes:                    # spätere Rezepte gewinnen
-                    matrick, grid = MAtrick(**r.matricks), list(places.values())
-                    used = [(f, x, s) for f, x, s in zip(places, matrick.spread(grid), matrick.signs(grid)) if x is not None]
-                    link = PresetLink(r.preset, [f for f, _, _ in used], phases=[x for _, x, _ in used])
-                    if any(s != 1 for _, _, s in used) and (names := p.mirrored(matrick.mirror)):
-                        link.mirror, link.signs = names, [s for _, _, s in used]
-                    self._apply_link(cue, link, p, contents[r.preset], r)
-                    cue.phasers = _replace_relative(cue.phasers, _linked_phasers(
-                        link, p.relative, lambda fid, a: self._passes(r, fid, a, contents[r.preset]), r.speed_master))
-                    for x in fresh:
-                        if set(x.fixtures) <= set(link.fixtures):
-                            x.attributes = [a for a in x.attributes if a not in link.attributes]
-                    fresh.append(link)
-                cue.links = [x for x in cue.links if x.fixtures] + [x for x in fresh if x.attributes and x.fixtures]
+                # Rezepte auf denselben Geräten mitrechnen, damit die Reihenfolge stimmt und Frei gewordenes wieder gilt
+                touched = set().union(*(fixtures[r.group] for r in cue.recipes if id(r) in hit))
+                while more := [r for r in cue.recipes if id(r) not in hit and fixtures.get(r.group, set()) & touched]:
+                    hit |= {id(r) for r in more}
+                    touched |= set().union(*(fixtures[r.group] for r in more))
+                self._recook(cue, [r for r in cue.recipes if id(r) in hit], {}, contents)
+                changed += 1
+        return changed
+
+    def _spread(self, r: CueRecipe, source: Optional[MAtrick]) -> PresetLink:
+        """Wie das Rezept sein Preset auf die Gruppe verteilt."""
+        p = self.presets.get(tuple(map(int, r.preset.split("."))))
+        matrick = source.overridden(MAtrick(**r.matricks)) if source else MAtrick(**r.matricks)
+        places = {f: c for f, c in self.groups[r.group].places().items() if f in self.patch}
+        grid = list(places.values())
+        used = [x for x in zip(places, matrick.spread(grid), matrick.signs(grid), matrick.speeds(grid)) if x[1] is not None]
+        link = PresetLink(r.preset, [x[0] for x in used])
+        if p is not None and (p.phasers or p.relative):
+            link.phases = [x[1] for x in used]
+            link.speeds = [x[3] or 0.0 for x in used] if any(x[3] for x in used) else []
+        if p is not None and any(x[2] != 1 for x in used) and (names := p.mirrored(matrick.mirror)):
+            link.mirror, link.signs = names, [x[2] for x in used]
+        return link
+
+    def _recook(self, cue: Cue, wanted: list[CueRecipe], before: dict[int, list[int]],
+                contents: dict[str, dict[tuple, dict]]) -> None:
+        """Berechnet diese Rezepte der Cue neu. `before`: bisherige Fixtures der Gruppen, sonst die jetzigen."""
+        recipes = [(r, p) for r in wanted if r.group in self.groups
+                   and (p := self.presets.get(tuple(map(int, r.preset.split("."))))) is not None]
+        if not recipes:
+            return
+        groups = {r.group for r, _ in recipes}
+        old = {n: [f for f in before.get(n, self.groups[n].fixtures) if f in self.patch] for n in groups}
+        gone: dict[str, set[int]] = {}
+        drop, shifted = set(), set()
+        for r, p in recipes:
+            gone.setdefault(r.preset, set()).update(old[r.group])
+            cache = contents.setdefault(r.preset, {})
+            link = PresetLink(r.preset, old[r.group])
+            drop |= {(fid, a) for fid in link.fixtures for a in self._cached_content(link, p, fid, cache)
+                     if self._passes(r, fid, a, cache)}
+            shifted |= {(fid, x.attribute) for x in p.relative for fid in link.fixtures
+                        if self._passes(r, fid, x.attribute, cache)}
+        for link in cue.links:
+            if (left := gone.get(link.preset)) is not None:
+                drop |= {(f, a) for f in link.fixtures if f in left for a in link.attributes}
+                link.keep(lambda f: f not in left)
+        for fid, attr in drop:
+            cue.values.get(fid, {}).pop(attr, None)
+        cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in drop)
+        cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in shifted, relative=True)
+        fresh: list[PresetLink] = []
+        for r, p in recipes:                    # spätere Rezepte gewinnen
+            link = self._spread(r, self.matricks_pool.get(r.source))
+            self._apply_link(cue, link, p, contents[r.preset], r)
+            cue.phasers = _replace_relative(cue.phasers, _linked_phasers(
+                link, p.relative, lambda fid, a: self._passes(r, fid, a, contents[r.preset]), r.speed_master))
+            for x in fresh:
+                if set(x.fixtures) <= set(link.fixtures):
+                    x.attributes = [a for a in x.attributes if a not in link.attributes]
+            fresh.append(link)
+        cue.links = [x for x in cue.links if x.fixtures] + [x for x in fresh if x.attributes and x.fixtures]
 
     def _passes(self, r: Optional[CueRecipe], fid: int, attr: str, cache: dict[tuple, dict]) -> bool:
         """Lässt der Filter des Rezepts dieses Attribut des Geräts durch?"""
@@ -1298,7 +1353,7 @@ class Show:
                 try:
                     self.execute(line)
                 except ParseError as e:
-                    if _only_playback(line):      # eine fehlende Sequenz hält den Rest nicht auf, wie in grandMA3
+                    if _only_playback(line):      # fehlt eine Sequenz oder Variable, läuft der Rest wie in grandMA3
                         missed.append(f" (Zeile {i}: {e})")
                         continue
                     raise ParseError(f"Makro {m.number}, Zeile {i} ({line}): {e}")
@@ -1355,6 +1410,7 @@ class Show:
     def _cmd_clearall(self, cmd: Command) -> str:
         self.selection = []
         self._clear_programmer()
+        self.matricks = MAtrick()         # sonst landete sie mit dem nächsten Store MAtricks in einer anderen
         return "Auswahl und Programmer gelöscht"
 
     def _cmd_store(self, cmd: Command) -> str:
@@ -1405,6 +1461,8 @@ class Show:
     # ------------------------------------------------------------ Speed Master
     def speed(self, ref: int | str) -> SpeedMaster:
         """Speed Master nach Nummer (wird bei Bedarf angelegt) oder Name."""
+        if isinstance(ref, str) and (m := re.fullmatch(r"3\.([1-9]\d{0,2})", ref)):        # so zählt grandMA3 alle Master
+            ref = int(m[1])
         if isinstance(ref, str):
             found = _match_names({n: m.name for n, m in self.speed_masters.items()}, ref)
             if not found:
@@ -1437,12 +1495,15 @@ class Show:
         none = ref == 0 or isinstance(ref, str) and ref.lower() == "none"
         number = 0 if ref is None or none else self.speed(ref).number
         numbers = self.find_sequences(cmd.sequence) if isinstance(cmd.sequence, str) else [cmd.sequence]
+        scale = cmd.params.get("scale")
+        if isinstance(scale, str) and (scale := speed_scale(scale)) is None:         # aus einer Variablen
+            raise ParseError(f"SpeedScale '{cmd.params['scale']}' gibt es nicht, möglich sind z. B. One, Mul2 und Div4")
         for n in numbers:
             s = self.sequences.get(n)
             if s is None:
                 raise ParseError(f"Sequenz {n} gibt es nicht")
-            self.change(s, **({"speed_scale": cmd.params["scale"]} if ref is None else {"speed_master": number}))
-        what = f"mal {cmd.params['scale']:g}" if ref is None else "ohne Speed Master" if none else self.speed(number).name
+            self.change(s, **({"speed_scale": scale} if ref is None else {"speed_master": number}))
+        what = f"mal {scale:g}" if ref is None else "ohne Speed Master" if none else self.speed(number).name
         return f"Sequenz {_fmt_ids(sorted(numbers))}: Tempo {what}"
 
     def _phaser_time(self, p: Phaser, now: float, s: Optional[Sequence] = None) -> float:
@@ -1561,7 +1622,8 @@ class Show:
             if new & set(range(other.address, other.address + ofp)):
                 raise ParseError(f"Adresse überschneidet sich mit Fixture {other.fid}")
         for i, fid in enumerate(cmd.fixtures):
-            self.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr + i * fp)
+            old = self.patch.get(fid)
+            self.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr + i * fp, old.invert if old else "")
         return (f"Fixture {_fmt_ids(cmd.fixtures)} = {ftype.name} ab {uni}.{addr:03d} "
                 f"({fp} Kanäle je Gerät)")
 
@@ -1596,19 +1658,57 @@ class Show:
         m = self.matricks
         if op == "reset":
             self.matricks = MAtrick()
-        elif op == "recall":
-            src = self.matricks_pool.get(cmd.params["value"])
-            if src is None:
-                raise ParseError(f"Verteilung {cmd.params['value']} gibt es nicht")
-            self.matricks = MAtrick(**asdict(src))
+        elif op == "recall":                # ergänzt wie in grandMA3, was schon eingestellt ist
+            self.matricks = m.merged(self.matricks_pool[self._find_matricks(cmd.params["value"])[0]])
         elif op == "shuffle":
-            m.shuffle = None if m.shuffle is not None else 1
+            m.shuffle = 0 if m.shuffle else 1
         elif op == "phase":
             m.phase_from, m.phase_to = cmd.params["value"]
         else:
             v = int(cmd.params["value"])
-            setattr(m, op, v if v > 1 else None)
+            setattr(m, op, v if v > 1 else 0)
         return f"Verteilung: {self.matricks.describe()}"
+
+    def _find_matricks(self, ref: int | str) -> list[int]:
+        """Nummern der Verteilungen zu Nummer oder Name, im Namen auch mit *."""
+        names = {n: m.label for n, m in self.matricks_pool.items()}
+        found = _match_names(names, ref) if isinstance(ref, str) else [ref] if ref in names else []
+        if not found:
+            raise ParseError(f"Verteilung {ref} gibt es nicht")
+        return found
+
+    def _put_matricks(self, new: dict[int, MAtrick]) -> str:
+        before = {n: self.matricks_pool[n] for n in new if n in self.matricks_pool}
+        self.matricks_pool.update(new)
+        cues = self._refresh_matricks(before) if before else 0
+        return f"Verteilung {_fmt_ids(sorted(new))} gespeichert ({cues} Cues angepasst)"
+
+    def _targets(self, ref: int | str) -> list[int]:
+        """Ziele zum Speichern: eine Nummer darf auch neu sein."""
+        return self._find_matricks(ref) if isinstance(ref, str) else [ref]
+
+    def _cmd_store_matricks(self, cmd: Command) -> str:
+        new = {}
+        for n in self._targets(cmd.params["number"]):
+            old = self.matricks_pool.get(n)
+            new[n] = old.merged(self.matricks) if old and cmd.params["merge"] else replace(self.matricks)
+            new[n].label = cmd.params.get("label", old.label if old else "")
+        return self._put_matricks(new)
+
+    def _cmd_copy_matricks(self, cmd: Command) -> str:
+        source, new = self.matricks_pool[self._find_matricks(cmd.params["number"])[0]], {}
+        for n in self._targets(cmd.params["target"]):
+            old = self.matricks_pool.get(n)
+            new[n] = old.merged(source) if old and cmd.params["merge"] else replace(
+                source, label=old.label if old else source.label)
+        return self._put_matricks(new)
+
+    def _cmd_set_matricks(self, cmd: Command) -> str:
+        try:
+            return self._put_matricks({n: self.matricks_pool[n].with_property(cmd.params["property"], str(cmd.params["value"]))
+                                       for n in self._find_matricks(cmd.params["number"])})
+        except ValueError as e:
+            raise ParseError(str(e))
 
     def _cmd_phaser_off(self, cmd: Command) -> str:
         self.prog_phasers.clear()
@@ -1747,6 +1847,8 @@ class Show:
                 n = len(c.offsets)
                 maxv = (1 << (8 * n)) - 1
                 raw = int(round(max(0.0, min(100.0, pct)) / 100.0 * maxv))
+                if p.invert and mirrors(p.invert, c.attribute):
+                    raw = maxv - raw
                 for i, off in enumerate(c.offsets):
                     addr = p.address + off - 2
                     if 0 <= addr < 512:
@@ -1794,7 +1896,7 @@ class Show:
             "phasers": len(self.prog_phasers),
             "matricks": self.matricks.describe(),
             "matricks_values": {"block": self.matricks.block or 0, "group": self.matricks.group or 0,
-                                "wings": self.matricks.wings or 0, "shuffle": self.matricks.shuffle is not None},
+                                "wings": self.matricks.wings or 0, "shuffle": bool(self.matricks.shuffle)},
             "macros": [{"number": m.number, "label": m.label, "color": m.color}
                        for m in sorted(self.macros.values(), key=lambda m: m.number)],
         }
@@ -1846,7 +1948,7 @@ class Show:
     def to_json(self) -> dict:
         return {
             "name": self.name,
-            "patch": [asdict(p) for p in self.patch.values()],
+            "patch": [p.to_dict() for p in self.patch.values()],
             "groups": [{k: v for k, v in asdict(g).items() if (k != "grid" or v) and (k != "master" or v != 100)} for g in self.groups.values()],
             "presets": [{"ptype": p.ptype, "number": p.number, "label": p.label, "universal": p.universal,
                          "values": {str(f): a for f, a in p.values.items()},
@@ -1970,7 +2072,7 @@ class Show:
 
 
 def mirrors(names: str, attr: str) -> bool:
-    """Gehört das Attribut zu den gespiegelten? names: siehe MAtrick.mirror."""
+    """Gehört das Attribut zu den genannten? names: siehe MAtrick.mirror und Patched.invert."""
     return attr.split("@")[0].split("#")[0].lower() in names.lower().split()
 
 
@@ -1981,18 +2083,18 @@ def _mirror(value: Optional[float], sign: int) -> Optional[float]:
 
 def _linked_phasers(link: PresetLink, phasers: list[Phaser], wanted: Callable[[int, str], bool] = lambda fid, attr: True,
                     speed_master: int = 0) -> list[Phaser]:
-    """Die Phaser eines Presets für die Fixtures des Links, mit dessen Phasen und Spiegelung."""
-    phase = dict(zip(link.fixtures, link.phases))
+    """Die Phaser eines Presets für die Fixtures des Links, mit dessen Phasen, Spiegelung und Tempo."""
+    phase, tempo = dict(zip(link.fixtures, link.phases)), dict(zip(link.fixtures, link.speeds))
     out = []
     for p in phasers:
         own = {fid: p.offset(i) * 360.0 for i, fid in enumerate(p.fixtures)}
-        parts: dict[int, list[int]] = {}
+        parts: dict[tuple[int, float], list[int]] = {}
         for fid in link.fixtures:
             if fid in own and wanted(fid, p.attribute):
-                parts.setdefault(link.sign(fid, p.attribute), []).append(fid)
-        for sign, fids in parts.items():
+                parts.setdefault((link.sign(fid, p.attribute), tempo.get(fid) or p.speed), []).append(fid)
+        for (sign, speed), fids in parts.items():
             new = replace(p if sign == 1 else p.mirrored(sign), fixtures=fids, phases=[phase.get(f, 0.0) + own[f] for f in fids],
-                          speed_master=speed_master or p.speed_master)
+                          speed=speed, speed_master=speed_master or p.speed_master)
             new.steps = list(new.steps)
             out.append(new)
     return out
@@ -2019,7 +2121,7 @@ def _without(phasers: list[Phaser], drop: Callable[[int, str], bool], relative: 
 
 def _only_playback(line: str) -> bool:
     try:
-        return parse(line).action in ("go", "goback", "goto", "off")
+        return parse(line).action in ("go", "goback", "goto", "off", "sequence_speed")
     except ParseError:
         return False
 
