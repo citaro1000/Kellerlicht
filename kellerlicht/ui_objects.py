@@ -16,13 +16,14 @@ BUILTIN_VIEWS = (("Fixtures", "fixtures"), ("Makros", "macros"), ("Pools", "pool
 EXEC_FUNCTIONS = ("go", "goback", "off", "toggle", "temp", "flash", "swap", "top")
 CUE_FUNCTIONS = EXEC_FUNCTIONS + ("goto",)      # goto: startet eine feste Cue, nur wo eine dazu gespeichert wird
 CUE_PATTERN = r"[0-9]{1,9}(\.[0-9]{1,6})?"
-MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster", "speed")
+PRESET_PATTERN = r"[1-9][0-9]?\.[1-9][0-9]{0,5}"
+MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "overwrite", "command", "grandmaster", "speed")
 MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster", "speed")     # für Fader, Potis und Encoder
 MIDI_VALUE_ONLY = ("grandmaster", "speed")     # nicht für Tasten, die tippen das Tempo mit dem Befehl „SpeedMaster 1 Tap“ ein
 MIDI_MAX_ACTIONS = 20
 MIDI_VALUE_FUNCTIONS = ("master", "start")     # start: schaltet die Sequenz auch ein und bei 0 wieder aus
 # Bedienseite: was ein Element auslösen kann
-PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed"), "fader": ("sequence", "group", "grandmaster", "speed"),
+PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed", "preset"), "fader": ("sequence", "group", "grandmaster", "speed"),
                  "text": ("",), "color": ("preset",), "select": ("sequence",), "line": ("",), "rect": ("",)}
 PANEL_PASSIVE = ("text", "line", "rect")      # zeigen nur etwas an
 PANEL_REFS = {"sequence": r"[0-9]{1,9}", "macro": r"[0-9]{1,9}", "group": r"[0-9]{1,9}", "preset": r"4\.[1-9][0-9]{0,5}",
@@ -89,6 +90,12 @@ class View:
             raise ValueError(f"Unbekannter Bildschirm-Inhalt: {self.main}")
 
 
+def overwrites(source: str, target: str) -> bool:
+    """Kann Preset „4.1“ das Preset „4.20“ überschreiben? Nur ein anderes desselben Typs."""
+    return (all(re.fullmatch(PRESET_PATTERN, x) for x in (source, target)) and source != target
+            and source.split(".")[0] == target.split(".")[0])
+
+
 def _number(value, low: float, high: float) -> int:
     value = float(value)
     if not math.isfinite(value):
@@ -113,6 +120,7 @@ class MidiBinding:
     low: int = SPEED_LOW          # nur bei speed: BPM ganz unten und ganz oben
     high: int = SPEED_HIGH
     cue: str = ""                 # nur bei goto
+    source: str = ""              # nur bei overwrite: dieses Preset überschreibt das Preset „ref“
     more: list["MidiBinding"] = field(default_factory=list)     # weitere Funktionen, der Reihe nach nach dieser
 
     def __post_init__(self) -> None:
@@ -124,7 +132,7 @@ class MidiBinding:
             self.ref = ""
         elif not self.ref:
             raise ValueError("Bitte ein Objekt oder einen Befehl wählen")
-        pattern = {"command": r".+", "preset": r"\d+\.\d+", "grandmaster": r"", "speed": PANEL_REFS["speed"]}.get(self.kind, r"\d+")
+        pattern = {"command": r".+", "preset": r"\d+\.\d+", "overwrite": PRESET_PATTERN, "grandmaster": r"", "speed": PANEL_REFS["speed"]}.get(self.kind, r"\d+")
         if not re.fullmatch(pattern, self.ref):
             raise ValueError(f"Ungültiges Objekt: {self.ref}")
         if self.function not in CUE_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
@@ -132,6 +140,9 @@ class MidiBinding:
         self.cue = str(self.cue).strip() if self.function == "goto" else ""
         if self.function == "goto" and not re.fullmatch(CUE_PATTERN, self.cue):
             raise ValueError("Goto Cue braucht eine Cue-Nummer")
+        self.source = str(self.source).strip() if self.kind == "overwrite" else ""
+        if self.kind == "overwrite" and not overwrites(self.source, self.ref):
+            raise ValueError("Bitte zwei verschiedene Presets desselben Typs wählen")
         self.low, self.high = _speed_range(self.low, self.high)
         if not isinstance(self.more, list) or len(self.more) >= MIDI_MAX_ACTIONS:
             raise ValueError(f"Höchstens {MIDI_MAX_ACTIONS} Funktionen je Taste oder Regler")
@@ -147,8 +158,9 @@ class MidiBinding:
         """Ohne den üblichen Bereich und ohne leere Liste: Sonst gälten gespeicherte Shows als geändert."""
         d = _without_usual_range(asdict(self))
         del d["more"]
-        if not self.cue:
-            del d["cue"]
+        for key in ("cue", "source"):
+            if not d[key]:
+                del d[key]
         if self.more:
             d["more"] = [b.to_json() for b in self.more]
         return d
@@ -158,7 +170,7 @@ def _without_usual_range(d: dict) -> dict:
     return {k: v for k, v in d.items() if (k, v) not in (("low", SPEED_LOW), ("high", SPEED_HIGH))}
 
 
-PANEL_EXTRAS = ("off", "on", "go", "toggle", "goto")     # was ein Button zusätzlich mit anderen Sequenzen machen kann
+PANEL_EXTRAS = ("off", "on", "go", "toggle", "goto")     # was ein Button zusätzlich mit anderen Sequenzen machen kann, dazu „preset“
 
 
 @dataclass
@@ -180,8 +192,10 @@ class PanelElement:
     size: int = 36                # Schriftgröße
     align: str = "center"         # nur Text
     feedback: str = ""            # Button leuchtet mit Sequenz „12“ oder nur bei deren Cue „12:3“, leer = eigene Sequenz
-    extras: list[dict] = field(default_factory=list)    # Button: schaltet beim Drücken weitere Sequenzen, {"ref": "3", "function": "off"}
+    extras: list[dict] = field(default_factory=list)    # Button: schaltet beim Drücken weitere Sequenzen, {"ref": "3", "function": "off"},
+                          # oder überschreibt ein Preset, {"ref": "4.20", "function": "preset", "source": "4.1"}
     cue: str = ""                 # Button auf Sequenz mit go, toggle oder goto: startet diese Cue, leer = der Reihe nach
+    source: str = ""              # Button auf Preset: überschreibt Preset „ref“ mit diesem
     readonly: bool = False        # Farbfeld zeigt die Farbe des Presets nur an
     stroke: int = 0               # Strichstärke von Linie und Rechteck. Rechteck mit 0 = gefüllte Fläche
     low: int = SPEED_LOW          # Fader auf Speed Master: BPM ganz unten und ganz oben
@@ -198,18 +212,22 @@ class PanelElement:
             raise ValueError(f"Unbekannte Ausrichtung: {self.align}")
         self.id = int(self.id)
         self.ref, self.label, self.color = str(self.ref), str(self.label)[:500], str(self.color)
-        if self.ref and self.action in PANEL_REFS and not re.fullmatch(PANEL_REFS[self.action], self.ref):
+        if self.ref and self.action in PANEL_REFS and not re.fullmatch(
+                PRESET_PATTERN if self.kind == "button" and self.action == "preset" else PANEL_REFS[self.action], self.ref):
             raise ValueError(f"Ungültiges Objekt: {self.ref}")
         self.feedback = str(self.feedback)
         if self.feedback and not re.fullmatch(r"[0-9]{1,9}(:[0-9]{1,9}(\.[0-9]{1,6})?)?", self.feedback):
             raise ValueError(f"Ungültige Rückmeldung: {self.feedback}")
+        self.source = str(self.source)
+        if self.source and not re.fullmatch(PRESET_PATTERN, self.source):
+            raise ValueError(f"Ungültiges Preset: {self.source}")
         self.cue = str(self.cue)
         if self.cue and not re.fullmatch(CUE_PATTERN, self.cue):
             raise ValueError(f"Ungültige Cue: {self.cue}")
         self.extras = [{"ref": str(x["ref"]), "function": str(x["function"]),
-                        **({"cue": str(x.get("cue", ""))} if x["function"] == "goto" else {})} for x in self.extras]
-        if len(self.extras) > 50 or any(x["function"] not in PANEL_EXTRAS or not re.fullmatch(r"[0-9]{1,9}", x["ref"])
-                                        or not re.fullmatch(CUE_PATTERN, x.get("cue", "1")) for x in self.extras):
+                        **({"cue": str(x.get("cue", ""))} if x["function"] == "goto" else {}),
+                        **({"source": str(x.get("source", ""))} if x["function"] == "preset" else {})} for x in self.extras]
+        if len(self.extras) > 50 or not all(self._extra_ok(x) for x in self.extras):
             raise ValueError("Ungültige Zusatzfunktion")
         if self.color and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
             raise ValueError(f"Ungültige Farbe: {self.color}")
@@ -217,6 +235,13 @@ class PanelElement:
         self.size = _number(self.size, 10, 300)
         self.stroke = _number(self.stroke, 1 if self.kind == "line" else 0, 40)
         self.low, self.high = _speed_range(self.low, self.high)
+
+    @staticmethod
+    def _extra_ok(x: dict) -> bool:
+        if x["function"] == "preset":                # das Ziel darf im Designer noch fehlen
+            return bool(re.fullmatch(PRESET_PATTERN, x["source"])) and (not x["ref"] or overwrites(x["source"], x["ref"]))
+        return (x["function"] in PANEL_EXTRAS and bool(re.fullmatch(r"[0-9]{1,9}", x["ref"]))
+                and bool(re.fullmatch(CUE_PATTERN, x.get("cue", "1"))))
 
     @property
     def start_cue(self) -> Optional[float]:
@@ -277,7 +302,7 @@ class Panel:
         d = asdict(self)
         for p in d["pages"]:
             for e in p["elements"]:
-                for key in ("feedback", "extras", "cue", "stroke", "readonly"):
+                for key in ("feedback", "extras", "cue", "source", "stroke", "readonly"):
                     if not e[key]:
                         del e[key]
             p["elements"] = [_without_usual_range(e) for e in p["elements"]]

@@ -459,6 +459,24 @@ function refOptions(kind) {
   return null;
 }
 
+// Preset überschreiben: Auswahl für Quelle und Ziel. Das Ziel ist ein anderes Preset desselben Typs, auch ein neues.
+function sourceOptions(cur) {
+  const opts = refOptions("preset") || [];
+  if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, cur + " (gibt es nicht)"]);
+  if (!cur) opts.unshift(["", opts.length ? "Bitte wählen" : "Noch kein Preset in der Show"]);
+  return opts;
+}
+function targetOptions(source, cur) {
+  const type = source.split(".")[0] + ".", same = (refOptions("preset") || []).filter(o => o[0].indexOf(type) === 0);
+  const opts = same.filter(o => o[0] !== source), free = type + (Math.max(0, ...same.map(o => +o[0].split(".")[1])) + 1);
+  if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, cur + " (wird beim ersten Mal angelegt)"]);
+  else if (source) opts.push([free, free + " neu anlegen"]);
+  if (!cur) opts.unshift(["", "Bitte wählen"]);
+  return opts;
+}
+const canOverwrite = (source, target) => !target || (source !== target && source.split(".")[0] === target.split(".")[0]);
+const OVERWRITE_HELP = "Schreibt den Inhalt des ersten Presets in das zweite, ohne Umweg über den Programmer. Am Licht ändern sich nur Cues, die dem überschriebenen Preset folgen. Auswahl und Programmer sind danach leer (ClearAll).";
+
 function editElement(L, e, x, y) {
   const isNew = !e;
   const cur = e || { kind: "group", ref: "", x, y, w: 2, h: 2, label: "", color: "" };

@@ -254,3 +254,26 @@ def test_goto_cue(tmp_path):
         show.midi_map["push/b2"] = MidiBinding("sequence", "1", "goto", cue="2")
         assert (app.midi._lamp("push/b1"), app.midi._lamp("push/b2")) == (6, 20)     # hell nur bei der eigenen Cue
     run(tmp_path, check)
+
+
+def test_key_overwrites_a_preset(tmp_path):
+    async def check(app, client, key):
+        show = app.show
+        for line in ("ClearAll", "Fixture 1 At 20", "Store Preset 1.1", "ClearAll", "Fixture 1 At 70", "Store Preset 1.2"):
+            show.execute(line)
+        one = {"kind": "overwrite", "ref": "1.2", "source": "1.1"}
+        for bad in ({"source": ""}, {"source": "1.2"}, {"source": "4.1"}, {"ref": ""}):
+            assert (await client.put("/api/midi/map/note:60", json={**one, **bad})).status == 400, bad
+        assert (await client.put("/api/midi/map/fade/f1", json=one)).status == 400             # nicht auf Fader
+        r = await client.put("/api/midi/map/note:60", json={"kind": "command", "ref": "Fixture 1 At 30", "more": [
+            {**one, "source": "1.9"}, one]})                         # eine fehlende Quelle hält die übrigen nicht auf
+        assert r.status == 200
+        show.midi_map["push/b1"] = MidiBinding("overwrite", "1.2", source="1.1")
+        assert app.midi._lamp("push/b1") == 8
+        await key(("note", 60), True)
+        await key(("note", 60), False)
+        assert show.presets[1, 2].values[1]["Dimmer"] == 20 and not show.programmer and not show.selection
+        assert app.midi._lamp("push/b1") == 22
+        show.save()
+        assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == show.midi_map
+    run(tmp_path, check)

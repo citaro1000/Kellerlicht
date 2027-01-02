@@ -4,13 +4,13 @@
 
 (() => {
   const page = $("midi");
-  const KINDS = ["executor", "sequence", "macro", "group", "preset", "command"];
-  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", grandmaster: "Grandmaster", speed: "Tempo (Speed Master)" });
+  const KINDS = ["executor", "sequence", "macro", "group", "preset", "overwrite", "command"];
+  const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", overwrite: "Preset überschreiben", grandmaster: "Grandmaster", speed: "Tempo (Speed Master)" });
   const VALUE_KINDS = ["executor", "sequence", "group", "grandmaster", "speed"];      // Fader, Potis und Encoder
   const VALUE_FN = { master: "Helligkeit", start: "Helligkeit mit Start" };
   const PART = { b: "Taste", f: "Fader", p: "Poti", e: "Encoder" };
   const hasFunction = (kind) => kind === "executor" || kind === "sequence";
-  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2", speed: "#ff8ad8" };
+  const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", overwrite: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2", speed: "#ff8ad8" };
   const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const KEYS = 25, LOWEST = 48;           // Grundstellung des LPK25: C3 bis C5
   const SUSTAIN = "cc:64";
@@ -40,6 +40,7 @@
   }
   function actionText(b) {
     if (b.kind === "grandmaster") return "Grandmaster";
+    if (b.kind === "overwrite") return elementText({ kind: "preset", ref: b.source });
     if (VALUE_FN[b.function]) return elementText({ kind: b.kind, ref: b.ref });
     // Name nur von der aktuellen Seite: der Executor gilt immer dort
     const s = b.function === "goto" && b.kind === "sequence" ? seqOf(b.ref) : null, cue = s && s.cues.find(c => String(c.number) === b.cue);
@@ -247,6 +248,19 @@
         return;
       }
       if (kind.value === "grandmaster") { box.append(el("small", "", "Regelt die Helligkeit von allem.")); ref = () => ""; return; }
+      if (kind.value === "overwrite") {
+        const from = field(box, "Dieses Preset", selectInput(sourceOptions(same ? start.source : ""), same ? start.source : ""));
+        const toBox = el("div", "mref"); let to = null;
+        const buildTo = () => {
+          const old = to ? to.value : same ? start.ref : "", cur = canOverwrite(from.value, old) ? old : "";
+          toBox.textContent = "";
+          to = from.value ? field(toBox, "überschreibt dieses Preset", selectInput(targetOptions(from.value, cur), cur)) : null;
+        };
+        from.addEventListener("change", buildTo); buildTo();
+        ref = () => to ? to.value : ""; range = () => ({ source: from.value });
+        box.append(toBox, el("small", "", OVERWRITE_HELP));
+        return;
+      }
       const opts = refOptions(kind.value);
       if (same && start.ref && !opts.some(o => o[0] === start.ref)) opts.push([start.ref, start.ref + " (gibt es nicht)"]);
       if (!opts.length) { box.append(el("p", "shint", "Davon gibt es in der Show noch nichts.")); ref = () => ""; return; }
@@ -287,7 +301,7 @@
     kind.addEventListener("change", buildRef); buildRef();
     return {
       node,
-      error: () => ref() || kind.value === "grandmaster" ? "" : kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen.",
+      error: () => ref() || kind.value === "grandmaster" ? "" : kind.value === "command" ? "Bitte einen Befehl eingeben." : kind.value === "overwrite" ? "Bitte beide Presets wählen." : "Bitte ein Objekt wählen.",
       read: () => Object.assign({ kind: kind.value, ref: ref(), function: fn() }, range()),
     };
   }

@@ -479,6 +479,12 @@ class MidiControl:
                 if b.kind in COMMANDS:
                     await self.app.run_command(COMMANDS[b.kind].format(b.ref))
                     continue
+                if b.kind == "overwrite":
+                    try:
+                        self.app.show.overwrite_preset(b.source, b.ref)
+                    except ParseError as e:
+                        await self._result(key, str(e), False)
+                    continue
                 try:
                     seq_no = self._sequence(b)
                 except ParseError as e:
@@ -611,6 +617,8 @@ class MidiControl:
         elif b.kind == "group" and int(b.ref) in show.groups:
             fixtures = set(show.groups[int(b.ref)].fixtures)
             on = on or bool(fixtures) and fixtures <= set(show.selection)
+        elif b.kind == "overwrite":
+            on = on or show.preset_holds(b.source, b.ref)
         return midicraft.COLORS[b.kind] + (midicraft.BRIGHT if on else 0)
 
     def _lamp_target(self, model: str) -> tuple[list[MidiInput], int]:

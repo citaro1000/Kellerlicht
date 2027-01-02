@@ -8,7 +8,7 @@
                    ["900x1600", "Hoch 9:16 (Handy)"], ["1200x1600", "Hoch 3:4 (Tablet)"]];
   const NAMES = { button: "Button", fader: "Fader", text: "Text", color: "Farbfeld", select: "Dropdown", line: "Linie", rect: "Rechteck" };
   const isShape = (e) => e.kind === "line" || e.kind === "rect";
-  const ACTIONS = { button: [["sequence", "Sequenz"], ["macro", "Makro"], ["command", "Befehl"], ["alloff", "Alle Sequenzen aus"], ["speed", "Tempo eintippen (BPM)"]],
+  const ACTIONS = { button: [["sequence", "Sequenz"], ["macro", "Makro"], ["command", "Befehl"], ["alloff", "Alle Sequenzen aus"], ["speed", "Tempo eintippen (BPM)"], ["preset", "Preset überschreiben"]],
                     fader: [["sequence", "Helligkeit einer Sequenz"], ["group", "Groupmaster einer Gruppe"],
                             ["grandmaster", "Gesamthelligkeit (Grand Master)"], ["speed", "Tempo (Speed Master)"]] };
   const EXTRAS = [["off", "Aus"], ["on", "An"], ["go", "Go+"], ["toggle", "Toggle"], ["goto", "Goto Cue"]];
@@ -78,11 +78,13 @@
     if (e.action === "grandmaster") return "Helligkeit";
     if (e.action === "alloff") return "Alles aus";
     if (e.action === "command") return e.ref;
+    if (isOverwrite(e)) { const p = e.source && presetOf(e.source); return (p && p.label) || ("Preset " + (e.source || "")).trim(); }
     const fixed = hasCue(e) && e.cue && cueOptions(e.ref).find(c => c[0] === e.cue);
     if (fixed) return fixed[1];
     const o = { sequence: seqOf, macro: macroOf, group: groupOf, preset: presetOf, speed: speedOf }[e.action](e.ref);
     return (o && o.label) || (e.action === "preset" ? "Farbe" : { sequence: "Sequenz ", macro: "Makro ", group: "Gruppe ", speed: "Speed " }[e.action] + e.ref);
   }
+  const isOverwrite = (e) => e.kind === "button" && e.action === "preset";
   const hasCue = (e) => e.kind === "button" && e.action === "sequence" && ["go", "toggle", "goto"].includes(e.function);
   const cueOptions = (ref) => (seqOf(ref) ? seqOf(ref).cues : []).map(c => [String(c.number), c.label || "Cue " + c.number, c.color || ""]);
   const cueChoices = (ref, cue) => {
@@ -104,6 +106,7 @@
     if (e.action === "macro") return !e.ref ? "nicht belegt" : macroOf(e.ref) ? "" : `Makro ${e.ref} gibt es nicht`;
     if (e.action === "group") return !e.ref ? "nicht belegt" : groupOf(e.ref) ? "" : `Gruppe ${e.ref} gibt es nicht`;
     if (e.action === "speed") return !e.ref ? "nicht belegt" : speedOf(e.ref) ? "" : `Speed Master ${e.ref} gibt es nicht`;
+    if (isOverwrite(e)) return !e.source ? "nicht belegt" : !presetOf(e.source) ? `Preset ${e.source} gibt es nicht` : e.ref ? "" : "Ziel fehlt";
     if (e.action === "preset") return e.ref ? "" : "nicht belegt";
     return e.action === "command" && !e.ref.trim() ? "nicht belegt" : "";
   }
@@ -122,8 +125,13 @@
     PanelView.setColor(n, colors.length === 1 ? colors[0] : null);
     PanelView.setColors(n, colors, !!e.readonly);
   }
+  function showSource(n, e) {                 // ohne eigene Farbe: die Farbe, die der Button ins Preset schreibt
+    const colors = (state && state.panel_colors && state.panel_colors[e.source]) || [];
+    PanelView.tint(n, !e.color && colors.length === 1 ? colors[0] : "");
+  }
   window.addEventListener("kl-state", () => {
     if (!isOpen() || !panel || drag) return;
+    sheet().elements.filter(isOverwrite).forEach(e => { const n = stage.querySelector(`[data-id="${e.id}"]`); if (n) showSource(n, e); });
     stage.querySelectorAll(".pe-color").forEach(n => {
       const e = sheet().elements.find(o => o.id === +n.dataset.id); if (e) showColor(n, e);
     });
@@ -136,6 +144,7 @@
     sheet().elements.forEach(e => {
       const n = PanelView.create(Object.assign({}, e, { label: label(e), options: [["", "Aus"], ...cueOptions(e.ref)], bpm: e.action === "speed" ? [e.low, e.high] : null }), false);
       if (e.action === "sequence") PanelView.tint(n, appearance(e));
+      if (isOverwrite(e)) showSource(n, e);
       if (e.kind === "fader") PanelView.setValue(n, e.action !== "speed" ? 70 : speedOf(e.ref) ? speedOf(e.ref).bpm : e.low);
       if (e.kind === "color") showColor(n, e);
       if (e.kind === "button" && e.action === "speed" && speedOf(e.ref)) PanelView.setTempo(n, speedOf(e.ref).bpm);
@@ -365,7 +374,7 @@
     } else {
       const action = field(props, e.kind === "button" ? "Löst aus" : "Regelt", selectInput(ACTIONS[e.kind], e.action));
       action.addEventListener("change", () => {
-        change(() => { e.action = action.value; e.ref = pool(e.action).length ? firstRef(e.kind, e.action, e) : ""; }); form();
+        change(() => { e.action = action.value; e.source = ""; e.ref = !isOverwrite(e) && pool(e.action).length ? firstRef(e.kind, e.action, e) : ""; }); form();
       });
       targetForm(e);
       if (e.kind === "button" && e.action !== "speed") extrasForm(e);
@@ -436,6 +445,7 @@
     props.append(el("h3", "", "Schaltet zusätzlich"));
     list.forEach((x, i) => {
       const row = el("div", "dextra"), opts = seqs.slice();
+      if (x.function === "preset") { presetRow(row, x, i, edit); return; }
       if (!opts.some(o => o[0] === x.ref)) opts.push([x.ref, x.ref + (x.ref === own ? " (eigene Sequenz, ohne Wirkung)" : " (gibt es nicht)")]);
       const s = selectInput(opts, x.ref), f = selectInput(EXTRAS, x.function), del = el("button", "", "✕");
       s.setAttribute("aria-label", "Sequenz"); f.setAttribute("aria-label", "Aktion"); del.title = "Entfernen"; del.setAttribute("aria-label", "Entfernen");
@@ -452,17 +462,30 @@
     const free = seqs.find(o => !list.some(x => x.ref === o[0])), more = el("button", "", "+ Andere Sequenz");
     more.disabled = !free;
     more.addEventListener("click", () => edit(l => { l.push({ ref: free[0], function: "off" }); }));
-    props.append(more);
+    const presets = refOptions("preset") || [], over = el("button", "", "+ Preset überschreiben");
+    over.disabled = !presets.length;
+    over.addEventListener("click", () => edit(l => { l.push({ ref: "", function: "preset", source: (pool("preset")[0] || presets[0])[0] }); }));
+    props.append(more, over);
     if (!list.length) return;
     props.append(el("p", "", e.action !== "sequence" ? "Passiert bei jedem Tippen."
-      : e.function === "toggle" ? "Passiert beim Einschalten. Beim Ausschalten der Taste bleiben die anderen Sequenzen, wie sie sind."
-      : ["temp", "flash", "swap"].includes(e.function) ? "Passiert beim Drücken. Loslassen ändert an den anderen Sequenzen nichts."
+      : e.function === "toggle" ? "Passiert beim Einschalten. Beim Ausschalten der Taste bleibt alles andere, wie es ist."
+      : ["temp", "flash", "swap"].includes(e.function) ? "Passiert beim Drücken. Loslassen ändert daran nichts."
       : "Passiert bei jedem Tippen."));
+  }
+
+  function presetRow(row, x, i, edit) {       // Zusatz: ein Preset überschreibt ein anderes
+    const s = selectInput(sourceOptions(x.source), x.source), t = selectInput(targetOptions(x.source, x.ref), x.ref), del = el("button", "", "✕");
+    s.className = "dfrom"; t.className = "dcue"; del.title = "Entfernen"; del.setAttribute("aria-label", "Entfernen");
+    s.setAttribute("aria-label", "Dieses Preset"); t.setAttribute("aria-label", "überschreibt dieses Preset");
+    s.addEventListener("change", () => edit(l => { l[i].source = s.value; if (!canOverwrite(s.value, l[i].ref)) l[i].ref = ""; }));
+    t.addEventListener("change", () => edit(l => { l[i].ref = t.value; }));
+    del.addEventListener("click", () => edit(l => { l.splice(i, 1); }));
+    row.append(s, del, el("small", "dcue", "überschreibt"), t); props.append(row);
   }
 
   function feedbackForm(e) {
     const [seq, cue] = e.feedback.split(":"), own = e.action === "sequence";
-    const opts = [["", own ? hasCue(e) && e.cue ? "die eigene Cue" : "die eigene Sequenz" : "leuchtet nie"], ...pool("sequence")];
+    const opts = [["", own ? hasCue(e) && e.cue ? "die eigene Cue" : "die eigene Sequenz" : isOverwrite(e) ? "solange beide Presets gleich sind" : "leuchtet nie"], ...pool("sequence")];
     if (seq && !opts.some(o => o[0] === seq)) opts.push([seq, seq + " (gibt es nicht)"]);
     const s = bind(field(props, "Leuchtet, solange diese Sequenz läuft", selectInput(opts, seq)), "", v => { e.feedback = v; });
     s.addEventListener("change", form);
@@ -505,6 +528,13 @@
       const opts = pool(e.action), what = { sequence: "Sequenz", macro: "Makro", group: "Gruppe", speed: "Speed Master" }[e.action];
       if (!opts.some(o => o[0] === e.ref)) opts.unshift([e.ref, e.ref ? e.ref + " (gibt es nicht)" : opts.length ? "Bitte wählen" : `Noch kein Objekt „${what}“ in der Show`]);
       bind(field(props, what, selectInput(opts, e.ref)), "", v => { e.ref = v; e.cue = e.function === "goto" ? (cueOptions(v)[0] || [""])[0] : ""; }).addEventListener("change", form);
+    }
+    if (isOverwrite(e)) {
+      bind(field(props, "Dieses Preset", selectInput(sourceOptions(e.source), e.source || "")), "", v => {
+        e.source = v; if (!canOverwrite(v, e.ref)) e.ref = "";
+      }).addEventListener("change", form);
+      if (e.source) bind(field(props, "überschreibt dieses Preset", selectInput(targetOptions(e.source, e.ref), e.ref)), "", v => { e.ref = v; }).addEventListener("change", form);
+      props.append(el("p", "", OVERWRITE_HELP + " Die Taste leuchtet, solange beide Presets gleich sind."));
     }
     if (e.action === "speed" && e.kind === "fader") {
       const two = el("div", "two"); props.append(two);

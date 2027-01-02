@@ -256,6 +256,11 @@ die Größe ändern, rechts belegen. Jede Änderung ist sofort gespeichert und a
   *Goto Cue* springt bei jedem Tippen zu der gewählten Cue.
   **Schaltet zusätzlich:** Der Button kann beim Drücken weitere Sequenzen aus- oder einschalten, weiterschalten (Go+) oder
   umschalten (Toggle) oder auf eine bestimmte Cue setzen (Goto Cue). Bei einer Toggle-Taste passiert das nur beim Einschalten.
+  **Preset überschreiben:** Der Button schreibt den Inhalt eines Presets in ein anderes desselben Typs, zum Beispiel *Rot* in
+  *Farbe 1*. Cues, die *Farbe 1* folgen, ändern sich sofort mit. Die Werte laufen nicht durch den Programmer, Auswahl und
+  Programmer sind davor und danach leer (`ClearAll`). Das Ziel behält seinen Namen. Die Taste zeigt die Farbe, die sie schreibt,
+  und leuchtet, solange beide Presets gleich sind. Das geht auch zusätzlich zu einer anderen Funktion.
+  Auf die Karte geschrieben wird das erst mit der nächsten Änderung an der Show.
 - **Fader:** Helligkeit einer Sequenz, Groupmaster einer Gruppe, Gesamthelligkeit (Grand Master) oder Tempo (Speed Master). Bei Sequenzen startet
   Hochziehen die Sequenz, ganz unten schaltet sie aus (abschaltbar). Ein Groupmaster begrenzt die Helligkeit aller Geräte der
   Gruppe, egal welche Sequenz läuft. In der Kommandozeile: `FaderMaster Group 1 At 50`.
@@ -298,7 +303,8 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
 
 **MIDI** oben rechts zeigt ein Bild des LPK25. Taste im Bild anklicken oder am Keyboard drücken, Funktion wählen, **Zuweisen**.
 
-- **Funktionen:** Executor oder Sequenz (jeweils Go+, Goto Cue, Flash, Temp, Toggle …), Makro, Gruppe, Preset oder ein eigener Befehl.
+- **Funktionen:** Executor oder Sequenz (jeweils Go+, Goto Cue, Flash, Temp, Toggle …), Makro, Gruppe, Preset,
+  *Preset überschreiben* (wie beim Button der Bedienseite) oder ein eigener Befehl.
   Flash, Swap und Temp wirken, solange die Taste gedrückt ist. Executor gelten immer für die aktuelle Seite.
 - **Mehrere Funktionen:** *+ Weitere Funktion* hängt bis zu 20 Funktionen an dieselbe Taste, sie laufen der Reihe nach
   (z. B. Gruppe, dann Preset). Auch ein Fader oder Poti kann so mehreres zugleich regeln. Die Farbe richtet sich nach der ersten.
