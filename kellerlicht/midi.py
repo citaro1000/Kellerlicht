@@ -432,7 +432,7 @@ class MidiControl:
             self._queue.put_nowait(("unknown", f"{'Note' if kind == 'note' else 'CC'} {number}, Kanal {channel}"))
 
     def press(self, key: str, down: bool, spec: Spec | None = None) -> None:
-        self._queue.put_nowait(("key", key, down, spec))
+        self._queue.put_nowait(("key", key, down, spec, time.monotonic()))
 
     def turn(self, key: str, value: int) -> None:
         """Fader bewegt. Kommen Werte schneller an, als sie verarbeitet werden, zählt nur der letzte."""
@@ -463,7 +463,8 @@ class MidiControl:
             except Exception:       # eine fehlerhafte Taste darf die anderen nicht lahmlegen
                 log.exception("Fehler bei MIDI-Nachricht %s", args)
 
-    async def _handle(self, key: str, down: bool, spec: Spec | None = None) -> None:
+    async def _handle(self, key: str, down: bool, spec: Spec | None = None, at: float | None = None) -> None:
+        """at: wann die Taste gedrückt wurde, damit Wartezeiten das eingetippte Tempo nicht verfälschen."""
         if down == (key in self.held):  # Wiederholung, z. B. Regler, der mehrere Werte sendet
             return
         if down:
@@ -478,6 +479,9 @@ class MidiControl:
             for b in binding.actions:       # der Reihe nach, ein Fehler hält die übrigen nicht auf
                 if b.kind in COMMANDS:
                     await self.app.run_command(COMMANDS[b.kind].format(b.ref))
+                    continue
+                if b.kind == "speed":
+                    self.app.show.speed(int(b.ref)).tap(now=at)
                     continue
                 if b.kind == "overwrite":
                     try:

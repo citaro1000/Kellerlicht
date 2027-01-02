@@ -212,7 +212,7 @@ Neue Sequenzen (per `Store` oder Import) landen automatisch auf dem ersten freie
   grandMA3), BPM eingeben (bis 600) oder **TAP** im Takt antippen. Das Tempo
   wirkt auf alle Phaser der Sequenzen mit diesem Speed Master: 60 BPM ist das gespeicherte Tempo, 120 doppelt so schnell.
   Welche Sequenz welchem folgt, steht im Fenster *Sequenzen*. TAP gibt es auch als Button in Layouts, auf der
-  Bedienseite und als MIDI-Taste (Befehl `SpeedMaster 1 Tap`), den Regler als Fader auf der Bedienseite und an den Midicraft-Pulten. Beim Import aus grandMA3 kommen Nummern, Namen und Zuordnung mit, das
+  Bedienseite und als MIDI-Taste (*Tempo eintippen (Tap)*), den Regler als Fader auf der Bedienseite und an den Midicraft-Pulten. Beim Import aus grandMA3 kommen Nummern, Namen und Zuordnung mit, das
   Tempo nicht: einmal einstellen, danach bleibt es bei jeder neuen Übertragung erhalten.
 - **Executor-Tasten:** Im Bearbeiten-Modus öffnet ⚙ an jedem Executor die Tastenbelegung.
   Funktionen: Go+, Go−, Off, Toggle, Temp (an solange gedrückt), Flash (voll solange gedrückt),
@@ -303,7 +303,7 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
 
 **MIDI** oben rechts zeigt ein Bild des LPK25. Taste im Bild anklicken oder am Keyboard drücken, Funktion wählen, **Zuweisen**.
 
-- **Funktionen:** Executor oder Sequenz (jeweils Go+, Goto Cue, Flash, Temp, Toggle …), Makro, Gruppe, Preset,
+- **Funktionen:** Executor oder Sequenz (jeweils Go+, Goto Cue, Flash, Temp, Toggle …), Makro, Gruppe, Preset, Tempo eintippen (Tap),
   *Preset überschreiben* (wie beim Button der Bedienseite) oder ein eigener Befehl.
   Flash, Swap und Temp wirken, solange die Taste gedrückt ist. Executor gelten immer für die aktuelle Seite.
 - **Mehrere Funktionen:** *+ Weitere Funktion* hängt bis zu 20 Funktionen an dieselbe Taste, sie laufen der Reihe nach

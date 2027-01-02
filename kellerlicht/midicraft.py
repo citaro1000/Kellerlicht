@@ -20,7 +20,7 @@ DEFAULTS = {"enabled": False, "device": "auto", "channel": 0, "leds": True, "off
 # LED-Farben laut Handbuch: 1–13 dunkel, 15–27 hell
 BRIGHT = 14
 LED_OFF, LED_MENU = 0, 126            # 126: dunkel in der am Pult eingestellten Farbe
-COLORS = {"executor": 3, "sequence": 6, "macro": 2, "group": 10, "preset": 8, "overwrite": 8, "command": 11}
+COLORS = {"executor": 3, "sequence": 6, "macro": 2, "group": 10, "preset": 8, "overwrite": 8, "command": 11, "speed": 13}
 
 
 def _elements(rows) -> dict[str, int | None]:
