@@ -41,6 +41,7 @@ OUTPUT_WARNINGS = {
              "Die Lampen daran reagieren nicht. Sag bitte der Person Bescheid, die das Licht betreut."),
 }
 HELP_COLOR = "\n\nAuf einem Farbfeld tippst du die gewünschte Farbe an. Sie wird gespeichert."
+HELP_SPEED = "\n\nEin Regler mit „BPM“ stellt das Tempo ein. Je höher der Regler, desto schneller bewegt sich das Licht."
 HELP_SELECT = "\n\nIn einer Auswahlliste tippst du an, was laufen soll. „Aus“ schaltet es wieder aus."
 NO_OUTPUT = {"text": "Es ist kein Ausgang zu den Lampen eingeschaltet.",
              "hint": "Die Lampen reagieren nicht. Sag bitte der Person Bescheid, die das Licht betreut.", "detail": ""}
@@ -133,6 +134,8 @@ class PanelControl:
             return {"value": round(show.groups[int(e.ref)].master)}
         if e.action == "preset":
             return {"value": show.preset_color(int(e.ref[2:]))}
+        if e.action == "speed" and e.kind == "fader":
+            return {"value": round(show.speed_info(int(e.ref))["bpm"])}
         if e.action == "speed":
             # beat0: Serverzeit eines Schlags in ms. Ändert sich nur mit dem Tempo, die Seite rechnet von dort weiter.
             m = show.speed_masters.get(int(e.ref)) or SpeedMaster(int(e.ref))
@@ -162,11 +165,13 @@ class PanelControl:
         p = self.app.show.panel
         keep = ("id", "kind", "x", "y", "w", "h", "color", "size", "align", "stroke")
         page = {"type": "page", "title": p.title, "help": p.help.strip() or PANEL_HELP + "".join(
-                    text for kind, text in (("color", HELP_COLOR), ("select", HELP_SELECT)) if any(e.kind == kind for e in p.elements)),
+                    text for text, used in ((HELP_COLOR, lambda e: e.kind == "color"), (HELP_SELECT, lambda e: e.kind == "select"),
+                                            (HELP_SPEED, lambda e: e.kind == "fader" and e.action == "speed")) if any(map(used, p.elements))),
                 "width": p.width, "height": p.height,
                 "version": self.app.updater.build.get("version") or "",
                 "pages": [{"id": s.id, "name": s.name or f"Seite {i}", "elements":
-                           [{**{k: getattr(e, k) for k in keep}, "label": self._label(e), **self._options(e)} for e in s.elements]}
+                           [{**{k: getattr(e, k) for k in keep}, "label": self._label(e), **self._options(e),
+                            **({"bpm": [e.low, e.high]} if e.kind == "fader" and e.action == "speed" else {})} for e in s.elements]}
                           for i, s in enumerate(p.pages, 1)]}
         state = {"type": "state", "warnings": self.warnings(),
                  "elements": {e.id: self._element_state(e) for e in p.elements if e.kind not in PANEL_PASSIVE}}
@@ -277,8 +282,11 @@ class PanelControl:
         value = float(value)
         if e is None or not math.isfinite(value) or not self._usable(e):
             return
-        value = max(0.0, min(100.0, value))
         show = self.app.show
+        if e.action == "speed":
+            show.speed(int(e.ref)).set_bpm(max(e.low, min(e.high, value)))
+            return
+        value = max(0.0, min(100.0, value))
         if e.action == "grandmaster":
             show.grandmaster = value
         elif e.action == "group":
