@@ -164,9 +164,12 @@ Schlüsselwörter dürfen abgekürzt werden (`f 1 t 4 at full`).
 | `Phaser Steps 100 0 50 Speed 120 Trans 0 Width 50` | Step-Phaser: Werte laufen zyklisch durch die Steps (Trans = weicher Übergang in %, Width = Leuchtanteil beim Dimmer) |
 | `Phaser … Phase 0 Thru 360` | Phasenverteilung über die Auswahl |
 | `Phaser Off` | Phaser im Programmer löschen |
-| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | Verteilung im Programmer: wie sich die Phasen neuer Phaser auf die Auswahl verteilen (Blöcke, Gruppen, Flügel, Zufall) |
+| `MAtricksBlock 2`, `MAtricksGroup 3`, `MAtricksWings 2`, `MAtricksShuffle`, `MAtricksReset` | Verteilung im Programmer: wie sich die Phasen neuer Phaser auf die Auswahl verteilen (Blöcke, Gruppen, Flügel, Zufall). `ClearAll` setzt sie ebenfalls zurück |
 | `Phase 0 Thru 180` | Phasenbereich der Verteilung |
-| `MAtricks 5` | gespeicherte Verteilung laden (z. B. aus einer übernommenen Show) |
+| `MAtricks 5` | gespeicherte Verteilung laden (z. B. aus einer übernommenen Show), ergänzt die aktuelle |
+| `Store MAtricks 5` | aktuelle Verteilung speichern (`/Merge` ergänzt nur). Aus grandMA3 übernommene Cues, die sie benutzen, ändern sich mit |
+| `Copy MAtricks 5 At "Pars *"` | Verteilung in andere kopieren, auch in alle mit passendem Namen (`/Merge` ergänzt) |
+| `Set MAtricks 5 Property "XWings" "2"` | eine einzelne Eigenschaft einer Verteilung ändern, mit den Namen aus grandMA3 |
 | `Store Group 1 Label "Links"` / `Group 1 At 50` / `Delete Group 1` | Gruppen |
 | `Store Preset 4.1 Label "Rot"` | Preset aus dem Programmer (nur Werte des Typs, z. B. 4 = Color) |
 | `Preset 4.1` / `Fixture 1 Thru 4 At Preset 4.1` | Preset auf Auswahl anwenden |
@@ -400,9 +403,12 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 * Bewegungen wie Kreis oder Acht laufen mit ihrer Kurve, sofern deren Griffe in grandMA3 auf `Free` stehen. Andere
   Kurven laufen weich oder gerade. Spiegeln (`Mirror` mit `Invert` in Flügeln, Blöcken oder Gruppen) dreht Pan oder Tilt
   auch dann um, wenn KellerLicht ein Rezept selbst berechnet, z. B. nachdem eine Taste die Gruppe neu gespeichert hat.
-* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Store MAtricks` und eigene Zeiten einzelner Werte.
+* Tasten, die eine Verteilung umspeichern (`MAtricks 3`, dann `Store MAtricks 5 /Merge`, oder `Set MAtricks …`), ändern
+  die Cues sofort mit, deren Rezepte sie benutzen. Kacheln von Verteilungen kommen mit ins Layout und wählen sie aus.
+  Wie in grandMA3 ergänzt `/Merge` nur: Ein Schalter wie `XinvW` geht erst mit `Set MAtricks 5 Property "XinvW" "No"` aus.
+* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Assign MAtricks` und eigene Zeiten einzelner Werte.
   Rezepte kommen mit den Werten vom Zeitpunkt des Exports und ändern sich nur, wenn ein Befehl der Show ihr Preset mit
-  `Copy Preset` ersetzt oder ihre Gruppe mit `Store Group` neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders
+  `Copy Preset` ersetzt oder ihre Gruppe oder Verteilung neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders
   aus als in grandMA3.
   Nach dem Übertragen steht im Show-Fenster, was fehlt.
 * **Laden:** Die Übertragung legt die Show nur ab. In der Oberfläche erscheint dann oben *Jetzt laden*.

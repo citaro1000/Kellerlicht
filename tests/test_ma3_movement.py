@@ -8,6 +8,7 @@ from kellerlicht.engine import Phaser, Show
 from kellerlicht.fixtures import Library
 from kellerlicht.importers.ma3xml import import_ma3_xml
 from kellerlicht.matricks import MAtrick, from_ma_xml
+from kellerlicht.parser import ParseError
 
 # Zwei Movingheads: "Kopf" schwenkt 360 Grad, "Arm" nur 180. Tilt läuft andersherum, wie es manche GDTF-Dateien angeben.
 GDTF = """<GDTF DataVersion="1.2"><FixtureType Name="{0}" LongName="Keller {0}" Manufacturer="Test"><DMXModes>
@@ -120,8 +121,9 @@ def test_mirror_in_recipe(show):
     mixed = still.format("Pan", "Pan", 36) + _steps(99, "Tilt", (18, 0, 0), (-18, 0, 0))
     show = _load(show, _preset("Rund", _circle(99)) + _preset("Fest", fixed) + _preset("Gemischt", mixed), [
         _recipe("Rund"), _recipe("Rund", group="Drei"), _recipe("Fest"), _recipe("Gemischt"),
-        _recipe("Rund", MIRROR + ' Xinv="Yes"'), _recipe("Rund", MIRROR + ' InvertStyle="Tilt"'),
-        _recipe("Rund", 'XinvW="Yes" PhaserTransform="Mirror"'), _recipe("Rund", 'XWings="2" XinvW="Yes"')],
+        _recipe("Rund", MIRROR + ' InvertX="Yes"'), _recipe("Rund", MIRROR + ' InvertStyle="Tilt"'),
+        _recipe("Rund", 'XinvW="Yes" PhaserTransform="Mirror"'), _recipe("Rund", 'XWings="2" XinvW="Yes"'),
+        _recipe("Rund", MIRROR + ' Xinv="Yes"')],
         _group("Alle", 1, 2, 3, 4) + _group("Drei", 1, 2, 3))
     pan, tilt = _path(show, 1, "Pan"), _path(show, 1, "Tilt")
     assert _path(show, 2, "Pan") == pytest.approx(pan)
@@ -137,6 +139,8 @@ def test_mirror_in_recipe(show):
     assert _path(show, 4, "Pan", 6) == pytest.approx(pan) and _path(show, 4, "Tilt", 6) == _turned(tilt)
     for n in (7, 8):                                  # ohne Flügel oder ohne "Mirror" wirkt der Schalter nicht
         assert _path(show, 4, "Pan", n) == pytest.approx(pan)
+    # Xinv gehört zur Unterauswahl X. Ohne sie ändert der Schalter nichts, so steht es auch in Exporten.
+    assert _path(show, 1, "Pan", 9) == pytest.approx(pan) and _path(show, 4, "Pan", 9) == _turned(pan)
 
 
 def test_mirror_from_matricks_object(show):
@@ -157,7 +161,9 @@ def test_mirror_from_matricks_object(show):
     now = show.current_values(0.5)
     assert abs(now[1]["Pan"] - 50) > 3 and now[4]["Pan"] - 50 == pytest.approx(50 - now[1]["Pan"], abs=0.01)
     assert now[4]["Tilt"] == pytest.approx(now[1]["Tilt"])
-    show.execute("ClearAll")
+    show.execute("ClearAll")                    # setzt auch die Verteilung zurück
+    assert show.matricks == MAtrick()
+    show.execute("MAtricks 1")
     show.execute("Fixture 1 Thru 4")
     show.execute('Phaser Steps 60 50 Speed 60 Trans 0 Attribute "Pan"')
     assert [show.current_values(0.1)[f]["Pan"] for f in (1, 4)] == [60, 40]
@@ -201,14 +207,15 @@ def test_signs():
     sign = lambda n=8, **how: MAtrick(mirror="Pan", **how).signs(line(n))
     assert sign(4, wings=2, invert="w") == [1, 1, -1, -1]
     assert sign(5, wings=2, invert="w") == [1, 1, 0, -1, -1]
-    assert sign(4, wings=2, invert="wx") == [-1, -1, 1, 1]
+    assert sign(4, wings=2, invert="rw") == [-1, -1, 1, 1]
+    assert sign(4, wings=2, invert="wx") == [1, 1, -1, -1] and sign(4, x=1, group=2, invert="x") == [-1] * 4
     assert sign(block=2, invert="b") == [1, 1, -1, -1] * 2
     assert sign(group=2, invert="g") == [1, 1, -1, -1] * 2
     assert sign(4, invert="w") == [1] * 4 and MAtrick(wings=2, invert="w").signs(line(4)) == [1] * 4
     both = MAtrick(wings=2, y_wings=2, mirror="Pan", invert="w", y_invert="w")
     assert both.signs([(0, 0), (1, 0), (0, 1), (1, 1)]) == [1, -1, -1, 1]
     m = from_ma_xml({"XWings": "2", "XinvW": "Yes", "InvertX": "Yes", "PhaserTransform": "Mirror", "InvertStyle": "Pan and Tilt"})
-    assert (m.mirror, m.invert) == ("Pan Tilt", "wx") and MAtrick(**m.to_dict()) == m
+    assert (m.mirror, m.invert) == ("Pan Tilt", "rw") and MAtrick(**m.to_dict()) == m
     assert not {"mirror", "invert", "y_invert"} & MAtrick(wings=2).to_dict().keys()
 
 
@@ -221,3 +228,99 @@ def test_copied_preset_keeps_movement(show):
     assert {p.attribute for p in show.prog_phasers} == {"Pan", "Tilt"}
     show.execute("Fixture 1 At Preset 2.1")
     assert len(show.prog_phasers) == 2                # ersetzt, nicht doppelt
+
+
+def _pool(*matricks):
+    return "<MAtricks>" + "".join(f'<MAtrick Name="{name}" {how}/>' for name, how in matricks) + "</MAtricks>"
+
+
+def _macros(**macros):
+    return "<Macros>" + "".join(f'<Macro Name="{name}">' + "".join(f"<MacroLine Command='{c}'/>" for c in lines) + "</Macro>"
+                                for name, lines in macros.items()) + "</Macros>"
+
+
+def test_matricks_changed_by_macro(show):
+    """Speichert ein Makro eine Verteilung um, bewegen sich die Cues, deren Rezepte sie benutzen, sofort anders."""
+    pool = _pool(("Ziel", 'XWings="2"'), ("Spiegel", 'XinvW="Yes" PhaserTransform="Mirror"'), ("Glatt", ""), ("Fremd", 'XWings="2"'))
+    macros = _macros(An=["ClearAll", "MAtricks 2", "Store MAtricks 1 /Merge /NoConfirmation"],
+                     Aus=["ClearAll", "MAtricks 3", 'Store MAtricks "Zi*" /Merge'])
+    fixed = '<Phaser IDType="0" ID="99" Attribute="Pan"><Step Function="Pan" AbsolutePhys="36"/></Phaser>'
+    ref = 'MAtricks="Default.MAtricks.{}"'.format
+    show = _load(show, _preset("Rund", _circle(99)) + _preset("Fest", fixed), [
+        _recipe("Rund", ref("Ziel")), _recipe("Rund", ref("Fremd")), _recipe("Fest", ref("Ziel")) + _recipe("Fest", "", "Einer"),
+        _recipe("Rund", ref("Ziel") + ' XWings="No Wings"')], _group("Alle", 1, 2, 3, 4) + _group("Einer", 4), pool + macros)
+    assert [[r.source for r in s.cues[1.0].recipes] for s in show.sequences.values()] == [[1], [], [1, 0], [1]]
+    pan = _path(show, 1, "Pan")
+    assert _path(show, 4, "Pan") == pytest.approx(pan)
+    saved = []
+    show.save = lambda *a: saved.append(1)
+    show.execute("Go Macro 1")
+    assert show.matricks_pool[1].label == "Ziel" and not saved       # im Betrieb wird nicht jedes Mal gespeichert
+    assert _path(show, 1, "Pan") == pytest.approx(pan) and _path(show, 4, "Pan") == _turned(pan)
+    assert _path(show, 4, "Pan", 2) == pytest.approx(pan)                         # andere Verteilung
+    assert _path(show, 4, "Pan", 4) == pytest.approx(pan)                         # das Rezept schaltet die Flügel selbst ab
+    values = lambda: {f: v["Pan"] for f, v in show.sequences[3].cues[1.0].values.items()}
+    assert values() == {1: 60, 2: 60, 3: 40, 4: 60}                              # das zweite Rezept gilt weiter als letztes
+    again = Show(show.library)
+    again.load_data(show.to_json())
+    assert again.to_json() == show.to_json()
+    show.execute("Go Macro 2")
+    assert _path(show, 4, "Pan") == pytest.approx(pan) and values() == {1: 60, 2: 60, 3: 60, 4: 60}
+    # Der Schalter steht noch in der Verteilung. Aus geht er wie in grandMA3 nur über die Eigenschaft.
+    assert show.matricks_pool[1].invert == "w" and show.matricks_pool[1].wings == 2
+    show.execute("Set MAtricks 1 Property 'XinvW' \"No\"")
+    show.execute("Go Macro 1")
+    assert show.matricks_pool[1].invert == "w"
+    show.execute('Set MAtricks "Ziel" Property "XWings" "No Wings"')
+    assert _path(show, 4, "Pan") == pytest.approx(pan) and show.matricks_pool[1].wings == 0
+
+
+def test_matricks_commands(show):
+    for line in ("Fixture 1 Thru 4", "MAtricksWings 2", "Phase 0 Thru 360", 'Store MAtricks 5 Label "Flügel"', "ClearAll",
+                 "MAtricksBlock 2", "Store MAtricks 6", "MAtricks 5"):
+        show.execute(line)
+    # Laden ergänzt, was schon eingestellt ist. Ausdrücklich Ausgeschaltetes schaltet aus.
+    assert (show.matricks.block, show.matricks.wings, show.matricks.phase_to) == (2, 2, 360)
+    for line in ("MAtricksWings 1", "Store MAtricks 5 /m"):
+        show.execute(line)
+    assert show.matricks_pool[5] == MAtrick(block=2, wings=0, phase_from=0, phase_to=360, label="Flügel")
+    show.execute("Copy MAtricks 6 At MAtricks 5")
+    assert show.matricks_pool[5] == MAtrick(block=2, label="Flügel")
+    show.execute('Copy MAtricks "Flügel" At 7')
+    show.execute("Set MAtricks 7 Property 'XGroup' \"3\"")
+    show.execute('Copy MAtricks 7 At "Flü*" /Merge')
+    assert show.matricks_pool[5].group == show.matricks_pool[7].group == 3 and show.matricks_pool[6].group is None
+    for line, error in (("MAtricks 99", "gibt es nicht"), ('Store MAtricks "Fehlt"', "gibt es nicht"),
+                        ('Set MAtricks 5 Property "Farbe" "1"', "kennt KellerLicht nicht"),
+                        ('Set MAtricks 5 Property "XinvW" "2"', "Yes oder No"), ("Store MAtricks 5 /weg", "Unbekannte Option")):
+        with pytest.raises(ParseError, match=error):
+            show.execute(line)
+
+
+def test_matricks_tiles_in_layouts(show):
+    """Kacheln von Verteilungen wählen sie aus, damit ein Makro sie in eine andere speichern kann."""
+    layout = ('<Layouts><Layout Name="Tasten"><Element Object="Default.MAtricks.Spiegel" PosX="0" PosY="0" '
+              'PositionW="100" PositionH="100"/></Layout></Layouts>')
+    show = _load(show, _preset("Rund", _circle(99)), [_recipe("Rund")], rest=_pool(("Spiegel", 'XWings="2"')) + layout)
+    tile = show.layouts[1].elements[0]
+    assert (tile.kind, tile.ref, tile.label) == ("command", "MAtricks 1", "Spiegel")
+
+
+def test_speed_from_matricks(show):
+    """Die Verteilung kann das Tempo des Phasers ersetzen, auch nachdem sie sich geändert hat."""
+    pool = _pool(("Tempo", 'SpeedFromX="60.00 BPM" SpeedToX="2 Hz"'), ("Gruppe", 'XGroup="2"'))
+    change = _macros(Neu=["ClearAll", "MAtricks 2", "Store MAtricks 1 /Merge"])
+    show = _load(show, _preset("Rund", _circle(99)), [_recipe("Rund", 'MAtricks="Default.MAtricks.Tempo"')], rest=pool + change)
+    speeds = lambda: {f: p.speed for p in show.sequences[1].cues[1.0].phasers if p.attribute == "Pan" for f in p.fixtures}
+    assert speeds() == {1: 60, 2: 80, 3: 100, 4: 120}
+    show.execute("Go Macro 1")
+    assert speeds() == {1: 60, 2: 120, 3: 60, 4: 120}
+
+
+def test_nested_presets_do_not_count(show):
+    """Ein Preset enthält im Export Kopien der Presets, auf die es verweist. Deren Werte gehören nicht dazu."""
+    still = '<Phaser IDType="0" ID="1" Attribute="Pan"><Step Function="Pan" RelativePhys="9"/></Phaser>'
+    nested = ('<Preset Name="Rund"><DependencyExport><Dependency Address="Default.PresetPools.Position.Ruhe">'
+              f'{_preset("Ruhe", still)}</Dependency></DependencyExport><PresetData>{_circle(99)}</PresetData></Preset>')
+    show = _load(show, nested, [_recipe("Rund", "")])
+    assert _path(show, 1, "Pan") == pytest.approx(_path(show, 2, "Pan")) and max(_path(show, 1, "Pan")) > 3

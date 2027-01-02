@@ -38,7 +38,7 @@ def test_matricks_phases():
 def test_from_ma_xml():
     m = from_ma_xml({"XBlock": "No Block", "XGroup": "2", "XWings": "2",
                      "PhaseFromX": "0°", "PhaseToX": "360°"}, "Spiegel")
-    assert (m.block, m.group, m.wings, m.phase_from, m.phase_to) == (None, 2, 2, 0, 360)
+    assert (m.block, m.group, m.wings, m.phase_from, m.phase_to) == (0, 2, 2, 0, 360)     # 0 = ausdrücklich aus
 
 
 def test_parser():

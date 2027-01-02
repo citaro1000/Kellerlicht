@@ -24,8 +24,10 @@ Unterstützt (Schlüsselwörter dürfen abgekürzt werden, Groß/Klein egal):
     SpeedMaster 1 At 120
     SpeedMaster "BPM" Tap
     Set Sequence 3 SpeedMaster 1
-    Set Sequence 3 SpeedScale 0.5
+    Set Sequence 3 SpeedScale 0.5      (oder wie in grandMA3: Set Sequence 3 Property "SpeedScale" "Div2")
     MAtricksBlock 2 / MAtricksGroup 3 / MAtricksWings 2 / MAtricksShuffle / MAtricksReset / MAtricks 5
+    Store MAtricks 5 [/Merge]  (ändert auch Cues, deren Rezepte aus grandMA3 die Verteilung benutzen)
+    Copy MAtricks 5 At "Pars *" [/Merge] / Set MAtricks 5 Property "XWings" "2"
     SelectFixtures Group 3     (ergänzt die Auswahl)
     Store Group "Pars" /Overwrite      (ändert auch Cues, deren Rezepte aus grandMA3 die Gruppe benutzen)
     Store Group 3 Label "Pars" / Group 3 At 50 / Delete Group 3
@@ -45,6 +47,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Optional, Union
+
+from .matricks import PROPERTIES
 
 
 class ParseError(Exception):
@@ -67,7 +71,7 @@ KEYWORDS = [
     "Executor", "Page", "Assign", "Phase", "Trans", "Steps", "Macro", "Toggle", "Top",
     "MAtricks", "MAtricksBlock", "MAtricksGroup", "MAtricksWings", "MAtricksShuffle", "MAtricksReset",
     "SaveShow", "LoadShow", "NewShow", "SetGlobalVariable", "Copy", "SelectFixtures",
-    "FaderMaster", "Set", "Priority", "SpeedMaster", "SpeedScale", "Tap",
+    "FaderMaster", "Set", "Priority", "SpeedMaster", "SpeedScale", "Tap", "Property",
 ]
 ALIASES = {
     "fi": "Fixture", "f": "Fixture", "t": "Thru", "th": "Thru", "attr": "Attribute",
@@ -90,7 +94,8 @@ def resolve_keyword(word: str) -> Optional[str]:
     return None
 
 
-TOKEN_RE = re.compile(r'\s*(?:(?P<str>"[^"]*")|(?P<var>\$[A-Za-z_][A-Za-z0-9_]*)|(?P<num>\d+(?:\.\d+)?)|(?P<op>[+\-])|(?P<opt>/[A-Za-z]+)|(?P<word>[A-Za-z_][A-Za-z0-9_+\-]*))')
+TOKEN_RE = re.compile(r"""\s*(?:(?P<str>"[^"]*"|'[^']*')|(?P<var>\$[A-Za-z_][A-Za-z0-9_]*)|(?P<num>\d+(?:\.\d+)?)|"""
+                      r"(?P<op>[+\-])|(?P<opt>/[A-Za-z]+)|(?P<word>[A-Za-z_][A-Za-z0-9_+\-]*))")
 
 
 @dataclass
@@ -289,15 +294,64 @@ def _object_ref(s: _Stream, what: str) -> Union[int, str]:
     return _int(s.number(), what)
 
 
+_STORE_OPTIONS = ("merge", "overwrite", "noconfirmation")
+
+
 def _options(s: _Stream, *allowed: str) -> set[str]:
     """Optionen wie /Overwrite am Ende eines Befehls."""
     found = set()
     while s.peek() is not None and s.peek().kind == "opt":
         opt = s.next()
-        if opt.value not in allowed:
+        name = next((a for a in allowed if a.startswith(str(opt.value))), None)     # auch abgekürzt, z. B. /m
+        if name is None:
             raise ParseError(f"Unbekannte Option: {opt.text}")
-        found.add(opt.value)
+        found.add(name)
     return found
+
+
+def speed_scale(text: str) -> Optional[float]:
+    """Tempo-Faktor einer Sequenz, wie grandMA3 ihn nennt: One, Mul2, Div4 … None, wenn es keiner ist."""
+    m = re.fullmatch(r"one|(mul|div)([1-9]\d{0,2})", text.strip(), re.I)
+    if m is None:
+        return None
+    return 1.0 if not m[1] else float(m[2]) if m[1].lower() == "mul" else 1.0 / int(m[2])
+
+
+def _parse_set(s: _Stream) -> Command:
+    if s.accept_kw("MAtricks"):
+        ref = _object_ref(s, "Nummer der Verteilung")
+        s.accept_kw("Property")
+        name = s.string()
+        if name.lower() not in PROPERTIES:
+            raise ParseError(f"Die Eigenschaft '{name}' einer Verteilung kennt KellerLicht nicht")
+        return Command(action="set_matricks", params={"number": ref, "property": name, "value": s.string()})
+    s.expect_kw("Sequence")
+    ref = _object_ref(s, "Sequenz-Nummer")
+    if s.accept_kw("Property") and s.peek() is not None and s.peek().kind == "str":      # Name in Anführungszeichen
+        name = s.string()
+        what = next((k for k in ("SpeedMaster", "SpeedScale", "Priority") if k.lower() == name.lower()), None)
+        if what is None:
+            raise ParseError(f"Die Eigenschaft '{name}' einer Sequenz lässt sich nicht setzen")
+    else:
+        what = s.accept_kw("SpeedMaster", "SpeedScale", "Priority")
+        if what is None:
+            s.expect_kw("Priority")
+    if what == "SpeedMaster":
+        return Command(action="sequence_speed", sequence=ref, params={"master": _object_ref(s, "Speed-Master-Nummer")})
+    if what == "SpeedScale":
+        if s.peek() is not None and s.peek().kind == "str":
+            text = s.string()
+            scale = text if text.startswith("$") else speed_scale(text)
+        else:
+            scale = s.number()
+        if scale is None or not isinstance(scale, str) and not 0 < scale <= 256:
+            raise ParseError("SpeedScale ist ein Faktor über 0, z. B. 2 oder 0.5")
+        return Command(action="sequence_speed", sequence=ref, params={"scale": scale})
+    name = s.string()
+    found = next((p for p in PRIORITIES if p.lower() == name.lower()), None)
+    if found is None:
+        raise ParseError(f"Priorität '{name}' gibt es nicht, möglich sind: {', '.join(PRIORITIES)}")
+    return Command(action="set_priority", sequence=ref, params={"priority": found})
 
 
 def _seq_cue(s: _Stream, names: bool = False) -> tuple:
@@ -372,6 +426,11 @@ def _parse(s: _Stream) -> Command:
             return cmd
         if s.accept_kw("Preset"):
             return _store_label(s, Command(action="store_preset", preset=_parse_preset_ref(s)))
+        if s.accept_kw("MAtricks"):
+            options = _options(s, *_STORE_OPTIONS)             # sie dürfen auch vor der Nummer stehen
+            cmd = _store_label(s, Command(action="store_matricks", params={"number": _object_ref(s, "Nummer der Verteilung")}))
+            cmd.params["merge"] = "merge" in options | _options(s, *_STORE_OPTIONS)
+            return cmd
         seq, cue = _seq_cue(s)
         if cue is None:
             raise ParseError("Store braucht eine Cue-Nummer: Store Cue 1")
@@ -389,12 +448,19 @@ def _parse(s: _Stream) -> Command:
         return Command(action="set_variable", params={"name": s.string(), "label": s.string()})
     if kw == "Copy":
         s.next()
+        if s.accept_kw("MAtricks"):
+            cmd = Command(action="copy_matricks", params={"number": _object_ref(s, "Nummer der Verteilung")})
+            s.expect_kw("At")
+            s.accept_kw("MAtricks")
+            cmd.params["target"] = _object_ref(s, "Nummer der Verteilung")
+            cmd.params["merge"] = "merge" in _options(s, *_STORE_OPTIONS)
+            return cmd
         s.expect_kw("Preset")
         cmd = Command(action="copy_preset", preset=_parse_preset_ref(s))
         s.expect_kw("At")
         s.accept_kw("Preset")
         cmd.params["target"] = _parse_preset_ref(s)
-        cmd.params["merge"] = "merge" in _options(s, "merge", "overwrite", "noconfirmation")
+        cmd.params["merge"] = "merge" in _options(s, *_STORE_OPTIONS)
         return cmd
     if kw == "SelectFixtures":
         s.next()
@@ -409,21 +475,7 @@ def _parse(s: _Stream) -> Command:
                        params={"label": s.string()})
     if kw == "Set":
         s.next()
-        s.expect_kw("Sequence")
-        ref = _object_ref(s, "Sequenz-Nummer")
-        if s.accept_kw("SpeedMaster"):
-            return Command(action="sequence_speed", sequence=ref, params={"master": _object_ref(s, "Speed-Master-Nummer")})
-        if s.accept_kw("SpeedScale"):
-            scale = s.number()
-            if not 0 < scale <= 256:
-                raise ParseError("SpeedScale ist ein Faktor über 0, z. B. 2 oder 0.5")
-            return Command(action="sequence_speed", sequence=ref, params={"scale": scale})
-        s.expect_kw("Priority")
-        name = s.string()
-        found = next((p for p in PRIORITIES if p.lower() == name.lower()), None)
-        if found is None:
-            raise ParseError(f"Priorität '{name}' gibt es nicht, möglich sind: {', '.join(PRIORITIES)}")
-        return Command(action="set_priority", sequence=ref, params={"priority": found})
+        return _parse_set(s)
     if kw == "SpeedMaster":
         s.next()
         ref = _object_ref(s, "Speed-Master-Nummer")
@@ -511,7 +563,9 @@ def _parse(s: _Stream) -> Command:
         op = {"MAtricksBlock": "block", "MAtricksGroup": "group", "MAtricksWings": "wings",
               "MAtricksShuffle": "shuffle", "MAtricksReset": "reset", "MAtricks": "recall"}[kw]
         params: dict = {"op": op}
-        if op in ("block", "group", "wings", "recall"):
+        if op == "recall":
+            params["value"] = _object_ref(s, "Nummer der Verteilung")
+        elif op in ("block", "group", "wings"):
             params["value"] = _int(s.number(), "Zahl")
         return Command(action="matricks", params=params)
     if kw in ("SaveShow", "LoadShow", "NewShow"):
