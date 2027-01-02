@@ -136,6 +136,7 @@ class _Context:
         self._filters: dict[str, tuple[Optional[frozenset[str]], bool]] = {}
         self.root = root
         self._entries: dict[int, dict[int, list[_Entry]]] = {}
+        self._shared: dict[tuple[int, int], list[_Entry]] = {}
         # Presets, die Befehle in der Datei kopieren. Nur für die Ziele merken sich Cues die Herkunft ihrer Werte.
         self.copied: set[str] = set()
         self.targets: set[str] = set()
@@ -244,12 +245,10 @@ class _Context:
                 preset, _ = self.lookup(rec.get("Values"))
                 if group is None or preset is None or not cooked:
                     continue
-                entries, universal = self.entries_by_fixture(preset), _is_universal(preset)
+                entries = self.entries_by_fixture(preset)
                 attrs = {e.attr for own in entries.values() for e in own}
                 done = {fid for fid, attr in cooked if attr in attrs}
-                wanted = set(_recipe_places(self, rec, group, None))
-                if not universal:
-                    wanted &= set(entries)
+                wanted = {fid for fid in _recipe_places(self, rec, group, None) if self.entries_for(preset, fid)}
                 if done and not wanted <= done:
                     return False
                 seen = seen or bool(done & wanted)
@@ -288,6 +287,31 @@ class _Context:
                 out.setdefault(e.fid, []).append(e)
             self._entries[id(container)] = out
         return self._entries[id(container)]
+
+    def entries_for(self, preset: ET.Element, fid: int) -> list["_Entry"]:
+        """Was das Preset für dieses Fixture enthält: eigene Werte, sonst je nach Modus die eines anderen Geräts.
+
+        Bei „Global“ zählen nur Geräte vom gleichen Typ (oder von unbekanntem, weil nicht gepatcht), bei „Universal“
+        alle, das passendste zuerst. Einträge, die MA als „Selective“ speichert, gelten immer nur für ihr Gerät.
+        """
+        key = id(preset), fid
+        if key not in self._shared:
+            entries, mode, show = self.entries_by_fixture(preset), preset.get("PresetMode"), self.show
+            found = entries.get(fid) or []
+            if not found and mode in ("Universal", "Global"):
+                mine = show.patch.get(fid)
+                sources = {f: shared for f, own in entries.items() if (shared := [e for e in own if not e.selective])}
+                if mine is None:          # noch nicht gepatcht: der erste Eintrag je Attribut
+                    found = list({e.attr: e for own in reversed(sources.values()) for e in reversed(own)}.values())
+                else:
+                    def distance(f: int) -> int:
+                        p = show.patch.get(f)
+                        return 2 if p is None else 3 if p.type_name != mine.type_name else int(p.mode != mine.mode)
+
+                    order = sorted((f for f in sources if mode == "Universal" or distance(f) < 3), key=distance)
+                    found = next((m for f in order if (m := [e for e in sources[f] if show.match_attribute(fid, e.attr)])), [])
+            self._shared[key] = found
+        return self._shared[key]
 
     def phaser_values(self, container: ET.Element) -> list["_Entry"]:
         """Alle <Phaser>-Einträge eines Presets oder Cue-Parts."""
@@ -330,7 +354,8 @@ class _Context:
                            if st.get(k + "SplineType") != "Free"),
                 leaving=curve("Accel"), arriving=curve("Decel"),
                 phase=_ma_number(ph.get("Phase")), preset=self.preset_ref(ph.get("AbsPreset")),
-                refs=self._step_refs(steps), speed_master=self.speed_master(ph.get("SpeedMaster"))))
+                refs=self._step_refs(steps), speed_master=self.speed_master(ph.get("SpeedMaster")),
+                selective=ph.get("Selective") == "Selective"))
         return out
 
     def curve(self, show: Show, fid: int, e: "_Entry", attr: str, relative: bool) -> tuple[tuple, tuple]:
@@ -449,6 +474,7 @@ class _Entry:
     refs: tuple[str, ...] = ()       # dasselbe je Step
     leaving: tuple[Optional[float], ...] = ()      # Griffe der Kurve, siehe Phaser.leaving
     arriving: tuple[Optional[float], ...] = ()
+    selective: bool = False   # gilt nur für dieses Gerät, auch in einem Preset für alle
 
     def mirrored(self, sign: int) -> "_Entry":
         """Andersherum (-1) oder still in der Mitte (0). Grad zählen ab der Mitte, Prozent von 0 bis 100."""
@@ -459,33 +485,6 @@ class _Entry:
                        relative=[turn(v, 0.0) for v in self.relative], refs=(),
                        leaving=tuple(None if v is None else v * sign for v in self.leaving),
                        arriving=tuple(None if v is None else v * sign for v in self.arriving))
-
-
-def _is_universal(preset: ET.Element) -> bool:
-    return preset.get("PresetMode") in ("Universal", "Global")
-
-
-def _generic(entries: dict[int, list[_Entry]]) -> list[_Entry]:
-    """Werte eines universellen Presets für Fixtures ohne eigene Werte: der erste Eintrag je Attribut."""
-    seen: dict[str, _Entry] = {}
-    for own in entries.values():
-        for e in own:
-            seen.setdefault(e.attr, e)
-    return list(seen.values())
-
-
-def _for_fixture(show: Show, entries: dict[int, list[_Entry]], fid: int) -> list[_Entry]:
-    """Werte eines universellen Presets für ein Fixture ohne eigene: vom gleichen Gerätetyp, sonst vom ersten passenden."""
-    if fid not in show.patch:
-        return _generic(entries)
-    mine = show.patch[fid]
-    same = [f for f in entries if f in show.patch and (show.patch[f].type_name, show.patch[f].mode)
-            == (mine.type_name, mine.mode)]
-    for source in same + list(entries):
-        found = [e for e in entries[source] if show.match_attribute(fid, e.attr)]
-        if found:
-            return found
-    return []
 
 
 def _group(number: int, el: ET.Element, label: str) -> Group:
@@ -602,13 +601,11 @@ def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
         if rec.get("Selection") and rec.get("Values") and not cooked:
             ctx.res.notes["Rezept ohne mitexportierte Gruppe/Preset übersprungen"] += 1
         return
-    entries = ctx.entries_by_fixture(preset)
-    universal = _is_universal(preset)
     places = _recipe_places(ctx, rec, group, preset)
     spread = {fid: phase for fid, (phase, _, _) in places.items()}
     picked = [(fid, e.mirrored(sign) if sign != 1 and e.attr in mirror.split() else e)
               for fid, (_, mirror, sign) in places.items()
-              for e in entries.get(fid) or (_for_fixture(show, entries, fid) if universal else [])
+              for e in ctx.entries_for(preset, fid)
               if names is None or e.attr.lower() in names]
     if override := ctx.speed_master(rec.get("SpeedMasterOverride")):
         picked = [(fid, replace(e, speed_master=override)) for fid, e in picked]
@@ -621,7 +618,9 @@ def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
 def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Element) -> Optional[Preset]:
     vals: Values = {}
     entries = ctx.entries_by_fixture(obj)
-    universal = _is_universal(obj)
+    shared = [e for own in entries.values() for e in own if not e.selective]
+    universal = obj.get("PresetMode") == "Universal" and bool(shared)
+    mixed = not universal or any(e.selective for own in entries.values() for e in own)
     keep = f"{ptype}.{number}" in ctx.copied      # auch leere oder freigebende Presets lassen sich kopieren
     for fid, own in entries.items():
         for e in own:
@@ -630,15 +629,15 @@ def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Ele
                 vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
     # Mehrstufige Einträge als Phaser
     moving = [(fid, e) for fid, own in entries.items() if fid in show.patch for e in own if len(e.steps) > 1 or e.relative]
-    if universal:
-        # Grad-Werte und Phaser hängen vom Gerät ab: für jedes passende Fixture einzeln eintragen
+    if shared:
+        # Grad-Werte, Phaser und was nicht für alle gilt, hängt vom Gerät ab: für jedes passende Fixture einzeln eintragen
         for fid in show.patch:
             if fid in entries:
                 continue
-            found = _for_fixture(show, entries, fid)
-            if any(e.steps and e.steps[0].function for e in found):
+            found = ctx.entries_for(obj, fid)
+            if mixed or any(e.steps and e.steps[0].function for e in found):
                 for e in found:
-                    if (resolved := ctx.resolve(show, fid, e)) and resolved[1][0] is not None:
+                    if (resolved := ctx.resolve(show, fid, e)) and (resolved[1][0] is not None or keep and mixed):
                         vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
             moving += [(fid, e) for e in found if len(e.steps) > 1 or e.relative]
     phasers: list[Phaser] = []

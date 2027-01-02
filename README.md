@@ -390,6 +390,7 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 
 * **Übernommen** werden Patch mit GDTF-Dateien, Gruppen, Presets, Sequenzen, Verteilungen (MAtricks), Layouts, die Belegung der
   Executor 201 bis 215 und Makros, deren Befehle KellerLicht alle kennt. Pan/Tilt in Grad wird mit den Gerätedaten umgerechnet.
+  Ist im Patch `DMX Invert Pan` oder `DMX Invert Tilt` eingeschaltet, gibt KellerLicht den Kanal ebenfalls umgekehrt aus.
 * Befehle in Cues laufen mit, soweit KellerLicht sie kennt, zum Beispiel `Goto Cue "Rot" Sequence "Farbe"`.
 * Tasten, die Gruppen zusammensetzen (Variablen setzen, dann `SelectFixtures Group $Wahl` und `Store Group`), arbeiten
   auch in KellerLicht. Ihre Stellung steht nicht im Export, KellerLicht liest sie aus dem Inhalt der Gruppen ab. Die Taste
@@ -415,14 +416,15 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
 
 * **Patch:** in grandMA3 (auch onPC) den Patch als **MVR** exportieren und in der Oberfläche unter
   „Patch aus MVR“ hochladen. Die enthaltenen GDTF-Dateien landen automatisch in der Bibliothek,
-  Fixture-IDs, Modi und Adressen werden übernommen. Der bisherige Patch wird ersetzt.
+  Fixture-IDs, Modi, Adressen und umgekehrtes Pan oder Tilt werden übernommen. Der bisherige Patch wird ersetzt.
   Fixtures ohne Adresse (z. B. Dummies für Plugins) bleiben erhalten, geben aber kein DMX aus.
   Generische Gerätetypen wie „LED - RGBA“, die ohne Attributnamen exportiert werden, bekommen ihre
   Farbkanäle aus dem Namen (R, G, B, A …).
 * **Sequenzen:** in grandMA3 `Export Sequence 1 "name"` und die XML-Datei unter „Sequenz aus grandMA3“
   hochladen. Übernommen werden Cues (Nummer, Name, Fade), gespeicherte Werte, Rezepte
   (Gruppe × Preset) sowie die mitexportierten Gruppen und Presets, sofern ihr Pool-Platz frei ist.
-  Universal-Presets wirken auf alle passenden Fixtures, `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
+  Universal-Presets wirken auf alle passenden Fixtures, Global-Presets auf alle vom gleichen Typ. Werte, die grandMA3 darin
+  nur für ein Gerät gespeichert hat, gelten nur dort. `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
   Mehrstufige Phaser werden zu Step-Phasern, verteilt nach den MAtricks des Rezepts; diese
   lassen sich danach auch mit `MAtricks 5` laden. Werte in Grad (Pan/Tilt) brauchen den vorher importierten Patch.
   Noch nicht übernommen: Befehle, die KellerLicht nicht kennt. Der Import meldet, was er weggelassen hat.

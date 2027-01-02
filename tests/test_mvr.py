@@ -33,6 +33,7 @@ SCENE = """<?xml version="1.0" encoding="UTF-8"?>
   <Fixture name="Ohne Adresse" uuid="E">
    <GDTFSpec>ACME@TestSpot.gdtf</GDTFSpec><GDTFMode>Basic</GDTFMode>
    <FixtureID>5</FixtureID><FixtureIDNumeric>5</FixtureIDNumeric><UnitNumber>0</UnitNumber>
+   <DMXInvertPan>false</DMXInvertPan><DMXInvertTilt>false</DMXInvertTilt>
   </Fixture>
  </ChildList></Layer>
 </Layers></Scene></GeneralSceneDescription>"""
@@ -62,3 +63,24 @@ def test_import_mvr(tmp_path):
     show.execute("Fixture 101 At Full")
     assert show.render()[2][2] == 255
     assert (tmp_path / "lib" / "ACME@TestSpot.gdtf").exists()
+
+
+def test_inverted_pan(tmp_path):
+    """„DMX Invert Pan“ aus dem Patch kehrt nur die Ausgabe um, die Werte in der Show bleiben."""
+    mvr = tmp_path / "rig.mvr"
+    with zipfile.ZipFile(mvr, "w") as z:
+        z.writestr("GeneralSceneDescription.xml", SCENE.replace(
+            "<FixtureID></FixtureID>", "<DMXInvertPan>true</DMXInvertPan><DMXInvertTilt>true</DMXInvertTilt>"))
+        z.writestr("ACME@TestSpot.gdtf", _gdtf_bytes())
+    show = Show(Library(tmp_path / "lib"), tmp_path / "show.json")
+    import_mvr(show, mvr)
+    assert {fid: p.invert for fid, p in show.patch.items()} == {5: "", 101: "", 102: "Pan Tilt"}
+    show = Show(Library(tmp_path / "lib"), tmp_path / "show.json")          # übersteht das Speichern
+    assert [("invert" in p) for p in show.to_json()["patch"]] == [p.invert != "" for p in show.patch.values()]
+    show.execute('Fixture 101 + 102 Attribute "Pan" At 25')
+    show.execute("Fixture 101 + 102 At Full")
+    dmx, now = show.render(), show.current_values()
+    assert now[101]["Pan"] == now[102]["Pan"] == 25
+    assert list(dmx[2][0:3]) == [0x40, 0x00, 255] and list(dmx[1][9:12]) == [0xBF, 0xFF, 255]
+    show.execute('Patch Fixture 102 Type "Test Spot 2000" Address 3.1')     # neue Adresse, gleiche Aufhängung
+    assert list(show.render()[3][0:3]) == [0xBF, 0xFF, 255]

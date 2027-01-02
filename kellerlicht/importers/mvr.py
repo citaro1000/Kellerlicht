@@ -2,7 +2,7 @@
 
 grandMA3 exportiert den Patch als MVR. Die Datei ist ein ZIP mit
 GeneralSceneDescription.xml und den benutzten GDTF-Dateien. Wir übernehmen
-Fixture-ID, GDTF-Typ, Modus und DMX-Adresse.
+Fixture-ID, GDTF-Typ, Modus, DMX-Adresse und ob Pan oder Tilt umgekehrt ausgegeben werden.
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def import_mvr(show: Show, path: str | Path, replace: bool = True) -> MvrResult:
         show.selection = []
 
     used = set(show.patch)
-    pending: list[tuple[str, str, int, int]] = []
+    pending: list[tuple[str, str, int, int, str]] = []
     for fx in _iter_fixtures(root):
         name = fx.get("name", "")
         spec = _text(fx, "GDTFSpec")
@@ -108,6 +108,7 @@ def import_mvr(show: Show, path: str | Path, replace: bool = True) -> MvrResult:
             res.unaddressed += 1
         else:
             uni, addr = parse_address(addr_el.text)
+        invert = " ".join(a for a in ("Pan", "Tilt") if (_text(fx, f"DMXInvert{a}") or "").lower() in ("true", "1"))
         fid_raw = _text(fx, "FixtureIDNumeric") or _text(fx, "FixtureID") or ""
         try:
             fid = int(float(fid_raw))
@@ -116,15 +117,15 @@ def import_mvr(show: Show, path: str | Path, replace: bool = True) -> MvrResult:
         if fid <= 0 or fid in used:
             if fid in used:
                 res.warnings.append(f"'{name}': Fixture-ID {fid} doppelt, neue ID vergeben")
-            pending.append((ftype.name, mode.name, uni, addr))
+            pending.append((ftype.name, mode.name, uni, addr, invert))
             continue
         used.add(fid)
-        show.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr)
+        show.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr, invert)
         res.patched.append(fid)
 
     nxt = max(used, default=0) + 1
-    for tname, mname, uni, addr in pending:
-        show.patch[nxt] = Patched(nxt, tname, mname, uni, addr)
+    for tname, mname, uni, addr, invert in pending:
+        show.patch[nxt] = Patched(nxt, tname, mname, uni, addr, invert)
         res.patched.append(nxt)
         nxt += 1
 

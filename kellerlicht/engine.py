@@ -31,6 +31,11 @@ class Patched:
     mode: str
     universe: int
     address: int
+    invert: str = ""          # Attribute, deren DMX-Ausgabe umgekehrt ist, z. B. "Pan Tilt" bei hängenden Lampen
+
+    def to_dict(self) -> dict:
+        """Zum Speichern: `invert` nur, wenn belegt, sonst gälten ältere Shows als geändert."""
+        return {k: v for k, v in asdict(self).items() if k != "invert" or v}
 
 
 @dataclass
@@ -312,7 +317,7 @@ class Preset:
     number: int
     values: Values = field(default_factory=dict)
     label: str = ""
-    universal: bool = False   # wie MA "Universal"/"Global": gilt auch für Fixtures ohne eigene Werte
+    universal: bool = False   # wie MA "Universal": gilt auch für Fixtures ohne eigene Werte
     phasers: list[Phaser] = field(default_factory=list)   # gehen für ihre Fixtures und Attribute vor `values`
     relative: list[Phaser] = field(default_factory=list)  # Bewegungen um den Wert herum, ersetzen keine festen Werte
 
@@ -1561,7 +1566,8 @@ class Show:
             if new & set(range(other.address, other.address + ofp)):
                 raise ParseError(f"Adresse überschneidet sich mit Fixture {other.fid}")
         for i, fid in enumerate(cmd.fixtures):
-            self.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr + i * fp)
+            old = self.patch.get(fid)
+            self.patch[fid] = Patched(fid, ftype.name, mode.name, uni, addr + i * fp, old.invert if old else "")
         return (f"Fixture {_fmt_ids(cmd.fixtures)} = {ftype.name} ab {uni}.{addr:03d} "
                 f"({fp} Kanäle je Gerät)")
 
@@ -1747,6 +1753,8 @@ class Show:
                 n = len(c.offsets)
                 maxv = (1 << (8 * n)) - 1
                 raw = int(round(max(0.0, min(100.0, pct)) / 100.0 * maxv))
+                if p.invert and mirrors(p.invert, c.attribute):
+                    raw = maxv - raw
                 for i, off in enumerate(c.offsets):
                     addr = p.address + off - 2
                     if 0 <= addr < 512:
@@ -1846,7 +1854,7 @@ class Show:
     def to_json(self) -> dict:
         return {
             "name": self.name,
-            "patch": [asdict(p) for p in self.patch.values()],
+            "patch": [p.to_dict() for p in self.patch.values()],
             "groups": [{k: v for k, v in asdict(g).items() if (k != "grid" or v) and (k != "master" or v != 100)} for g in self.groups.values()],
             "presets": [{"ptype": p.ptype, "number": p.number, "label": p.label, "universal": p.universal,
                          "values": {str(f): a for f, a in p.values.items()},
@@ -1970,7 +1978,7 @@ class Show:
 
 
 def mirrors(names: str, attr: str) -> bool:
-    """Gehört das Attribut zu den gespiegelten? names: siehe MAtrick.mirror."""
+    """Gehört das Attribut zu den genannten? names: siehe MAtrick.mirror und Patched.invert."""
     return attr.split("@")[0].split("#")[0].lower() in names.lower().split()
 
 
