@@ -36,6 +36,9 @@ header #midibtn.ok { color:var(--ok); }
 .mref { display:flex; flex-direction:column; gap:10px; }
 .msteps { display:flex; flex-direction:column; gap:10px; }
 .mstep { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line2); padding-top:8px; }
+.mclip { display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid var(--accent); border-radius:2px; overflow-wrap:anywhere; }
+.mclip small { color:var(--dim); }
+.mclip .err:empty { display:none; }
 .madd { align-self:flex-start; }
 .mref small { color:var(--dim); }
 .mlist { gap:3px; }

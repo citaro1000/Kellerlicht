@@ -20,6 +20,8 @@
 
   let status = null, map = {}, octave = 0, selected = null, dirty = false;
   let view = "lpk", models = {}, devices = [], pulte = {}, learn = null, values = {};    // view: lpk oder Pult
+  let copied = null, undo = null;         // kopierte Belegung {key, b}; was beim Einfügen ersetzt wurde {key, b}
+  let copyForm = () => {};                // kopiert, was gerade im Formular steht
   const down = new Set();
   let picture, form, list, badge, deviceSelect, enabled, octaveText, signal, tabs, head, setup, body;
 
@@ -306,8 +308,59 @@
     };
   }
 
+  // ---------------------------------------------------------------- Kopieren
+  const fullName = (key) => keyName(key) + " (" + (pultOf(key) === "lpk" ? "LPK25" : pultOf(key).toUpperCase()) + ")";
+  async function store(key, b) {          // b = null: Belegung entfernen. Liefert den Fehlertext
+    try {
+      const j = await api(b ? "PUT" : "DELETE", "/api/midi/map/" + key, b || undefined);
+      return j.ok ? "" : j.msg || "Speichern fehlgeschlagen";
+    } catch (e) { return "Keine Verbindung zu KellerLicht"; }
+  }
+  const canPaste = () => !!copied && !!selected && selected !== copied.key && isValue(selected) === isValue(copied.key);
+  async function paste() {
+    if (!canPaste()) return;
+    const key = selected, old = map[key] || null, error = await store(key, copied.b);
+    if (!error) { undo = { key, b: old }; dirty = false; }
+    buildForm();
+    if (error) form.querySelector(".mclip .err").textContent = error;
+  }
+  function clipRow() {
+    if (!copied) return;
+    const box = el("div", "mclip"), bar = el("div", "row"), put = el("button", "go", "Einfügen"), end = el("button", "", "Verwerfen");
+    box.append(el("span", "", `Kopiert: ${fullName(copied.key)}, ${bindingText(copied.b)}`));
+    put.disabled = !canPaste(); put.addEventListener("click", paste);
+    end.title = "Kopie vergessen"; end.addEventListener("click", () => { copied = undo = null; clipRowAgain(); });
+    bar.append(put);
+    if (undo && undo.key === selected) {
+      const back = el("button", "", "Rückgängig");
+      back.title = undo.b ? "Vorherige Belegung wiederherstellen" : "Eingefügte Belegung wieder entfernen";
+      back.addEventListener("click", async () => {
+        const error = await store(undo.key, undo.b);
+        if (!error) { undo = null; dirty = false; }
+        buildForm();
+        if (error) form.querySelector(".mclip .err").textContent = error;
+      });
+      bar.append(back);
+    }
+    bar.append(end);
+    const hint = !selected || selected === copied.key ? "Jetzt das Ziel anklicken oder am Gerät benutzen, auch auf einem anderen Gerät."
+      : isValue(selected) !== isValue(copied.key) ? "Tasten lassen sich nur auf Tasten kopieren, Regler nur auf Regler."
+      : undo && undo.key === selected ? "Eingefügt. Weitere Ziele sind möglich." : map[selected] ? "Ersetzt die bisherige Belegung." : "";
+    if (hint) box.append(el("small", "", hint));
+    const err = el("div", "smsg err"); err.setAttribute("role", "status");
+    box.append(bar, err); form.insertBefore(box, form.firstChild);
+  }
+  function clipRowAgain() {               // ohne eine angefangene Eingabe zu verwerfen
+    const old = form.querySelector(".mclip");
+    if (old) old.remove();
+    clipRow();
+  }
+
   function buildForm() {
-    form.textContent = "";
+    form.textContent = ""; copyForm = () => {};
+    fillForm(); clipRow();
+  }
+  function fillForm() {
     if (!selected) {
       form.append(el("h3", "", "Taste belegen"),
                   el("p", "shint", view === "lpk" ? "Taste im Bild anklicken oder am Keyboard drücken."
@@ -345,19 +398,30 @@
 
     const msg = el("div", "smsg err"); msg.setAttribute("role", "status");
     const bar = el("div", "row"), ok = el("button", "go", "Zuweisen");
-    ok.addEventListener("click", async () => {
+    const collect = () => {               // null, wenn noch etwas fehlt
       const missing = actions.map(a => a.error()), bad = missing.findIndex(t => t);
-      if (bad >= 0) { msg.textContent = (actions.length > 1 ? `${bad + 1}. Funktion: ` : "") + missing[bad]; return; }
-      const all = actions.map(a => a.read());
+      msg.textContent = bad < 0 ? "" : (actions.length > 1 ? `${bad + 1}. Funktion: ` : "") + missing[bad];
+      const all = bad < 0 ? actions.map(a => a.read()) : null;
+      return all && Object.assign(all[0], { label: label.value.trim(), more: all.slice(1) });
+    };
+    ok.addEventListener("click", async () => {
+      const b = collect();
+      if (!b) return;
       ok.disabled = true;
-      try {
-        const j = await api("PUT", "/api/midi/map/" + key, Object.assign(all[0], { label: label.value.trim(), more: all.slice(1) }));
-        if (!j.ok) { msg.textContent = j.msg || "Speichern fehlgeschlagen"; return; }
-        dirty = false; if (selected === key) buildForm();
-      } catch (e) { msg.textContent = "Keine Verbindung zu KellerLicht"; }
-      finally { ok.disabled = false; }
+      const error = await store(key, b);
+      ok.disabled = false;
+      if (error) { msg.textContent = error; return; }
+      if (undo && undo.key === key) undo = null;
+      dirty = false; if (selected === key) buildForm();
     });
     bar.append(ok);
+    if (cur) {
+      const copy = el("button", "", "Kopieren");
+      copy.title = "Alle Funktionen und die Beschriftung kopieren (Strg+C), dann auf einer anderen Taste einfügen (Strg+V)";
+      copyForm = () => { const b = collect(); if (b) { copied = { key, b }; undo = null; clipRowAgain(); } };
+      copy.addEventListener("click", () => copyForm());
+      bar.append(copy);
+    }
     if (cur && isReg) {
       const del = el("button", "danger", "Entfernen");
       del.addEventListener("click", () => remove(key));
@@ -524,6 +588,12 @@
     dirty = false; page.classList.remove("hidden"); build();
   });
   page.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
+  document.addEventListener("keydown", (ev) => {
+    if (!isOpen() || !(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey || ev.repeat) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || String(window.getSelection())) return;    // Text kopieren wie gewohnt
+    if (ev.key === "c") copyForm();
+    else if (ev.key === "v" && canPaste()) { ev.preventDefault(); paste(); }
+  });
 
   // Nachrichten vom Server, weitergereicht von app.js
   window.addEventListener("kl-midi", (ev) => {
