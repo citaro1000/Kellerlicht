@@ -250,3 +250,44 @@ def test_elements_show_the_appearance_of_their_sequence(tmp_path):
     show.execute("Goto Sequence 1 Cue 2")
     assert colors() == ["#ff0000", "#ff0000", None, "#ff0000", "#ff0000"]
     assert json.loads(app.panel.messages()["page"]) == page       # sonst bauten die Geräte die Seite bei jeder Cue neu auf
+
+
+def test_speed_fader(tmp_path):
+    """Der Fader regelt in BPM und nur in seinem Bereich. Ein Tempo von woanders zeigt er auch außerhalb richtig an."""
+    fader = {"id": 2, "kind": "fader", "action": "speed", "ref": "7"}
+
+    async def check(app, client, post):
+        m = await post(1)
+        assert m["page"]["pages"][0]["elements"][1]["bpm"] == [60, 180] and "bpm" not in m["page"]["pages"][0]["elements"][0]
+        assert m["page"]["pages"][0]["elements"][1]["label"] == "Speed 7" and "BPM" in m["page"]["help"]
+        assert m["state"]["elements"]["2"] == {"value": 60} and m["state"]["elements"]["3"] == {"off": True}
+        for n, (value, bpm) in enumerate([(150, 150), (999, 180), (0, 60), (float("inf"), 60)], 2):
+            m = await post(n, {"fader": {"id": 2, "value": value}})
+            assert app.show.speed(7).bpm == bpm and m["state"]["elements"]["2"] == {"value": bpm}
+        app.show.execute("SpeedMaster 7 At 300")
+        assert (await post(9, {"fader": {"id": 3, "value": 5}}))["state"]["elements"]["2"] == {"value": 300}
+    panel_client(tmp_path, check, [BUTTON, {**fader, "low": 60, "high": 180}, {**fader, "id": 3, "ref": ""}])
+
+
+def test_speed_fader_range_is_saved_only_when_changed(tmp_path):
+    fader = {"id": 1, "kind": "fader", "action": "speed", "ref": "1"}
+    usual, own = Panel.from_dict({"elements": [fader]}), Panel.from_dict({"elements": [{**fader, "low": 60, "high": 180}]})
+    assert (usual.elements[0].low, usual.elements[0].high) == (0, 225)
+    assert not {"low", "high"} & set(usual.to_json()["elements"][0])         # sonst gälten alte Shows als geändert
+    assert Panel.from_dict(own.to_json()) == own != usual
+    for low, high in ((120, 120), (200, 100), (700, 800), (float("nan"), 100)):
+        with pytest.raises(ValueError):
+            Panel.from_dict({"elements": [{**fader, "low": low, "high": high}]})
+
+
+def test_speed_slider_in_the_main_window(tmp_path):
+    async def check(app, client, post):
+        ws = await client.ws_connect("/ws")
+        for bad in ({}, {"number": 0, "bpm": 90}, {"number": 3, "bpm": "x"}):       # Unsinn darf die Verbindung nicht beenden
+            await ws.send_json({"speed": bad})
+        await ws.send_json({"speed": {"number": 3, "bpm": 97}})
+        while True:
+            m = json.loads((await ws.receive(timeout=3)).data)
+            if m["type"] == "state" and m["state"]["speed_masters"][2]["bpm"] == 97:
+                break
+    panel_client(tmp_path, check, [BUTTON])

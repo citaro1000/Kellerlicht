@@ -10,7 +10,7 @@
   const isShape = (e) => e.kind === "line" || e.kind === "rect";
   const ACTIONS = { button: [["sequence", "Sequenz"], ["macro", "Makro"], ["command", "Befehl"], ["alloff", "Alle Sequenzen aus"], ["speed", "Tempo eintippen (BPM)"]],
                     fader: [["sequence", "Helligkeit einer Sequenz"], ["group", "Groupmaster einer Gruppe"],
-                            ["grandmaster", "Gesamthelligkeit (Grand Master)"]] };
+                            ["grandmaster", "Gesamthelligkeit (Grand Master)"], ["speed", "Tempo (Speed Master)"]] };
   const EXTRAS = [["off", "Aus"], ["on", "An"], ["go", "Go+"], ["toggle", "Toggle"]];
   const FN_HELP = { toggle: "Tippen schaltet an, noch einmal tippen aus.", go: "Jedes Tippen geht zur nächsten Cue.",
     goback: "Tippen geht zur vorigen Cue.", off: "Tippen schaltet die Sequenz aus.", top: "Tippen startet bei Cue 1.",
@@ -128,11 +128,11 @@
     stage.style.width = panel.width + "px"; stage.style.height = panel.height + "px";
     stage.textContent = "";
     sheet().elements.forEach(e => {
-      const n = PanelView.create(Object.assign({}, e, { label: label(e), options: [["", "Aus"], ...cueOptions(e.ref)] }), false);
+      const n = PanelView.create(Object.assign({}, e, { label: label(e), options: [["", "Aus"], ...cueOptions(e.ref)], bpm: e.action === "speed" ? [e.low, e.high] : null }), false);
       if (e.action === "sequence") PanelView.tint(n, appearance(e));
-      if (e.kind === "fader") PanelView.setValue(n, 70);
+      if (e.kind === "fader") PanelView.setValue(n, e.action !== "speed" ? 70 : speedOf(e.ref) ? speedOf(e.ref).bpm : e.low);
       if (e.kind === "color") showColor(n, e);
-      if (e.action === "speed" && speedOf(e.ref)) PanelView.setTempo(n, speedOf(e.ref).bpm);
+      if (e.kind === "button" && e.action === "speed" && speedOf(e.ref)) PanelView.setTempo(n, speedOf(e.ref).bpm);
       if (problem(e)) n.append(el("span", "unset", problem(e)));
       n.classList.toggle("sel", e.id === selected);
       if (e.id === selected) n.append(el("i", "grip"));
@@ -273,7 +273,7 @@
     const [w, h, size] = { button: [300, 180, 36], fader: [180, 480, 30], text: [500, 80, 44], color: [460, 340, 30], select: [460, 160, 36], line: [500, 40, 36], rect: [500, 400, 36] }[kind];
     const action = { text: "", line: "", rect: "", color: "preset", button: "sequence", fader: "sequence", select: "sequence" }[kind];
     insert({ id: 0, kind, x: 0, y: 0, w, h, action, ref: action && firstRef(kind, action), function: "toggle", solo: false,
-             autostart: true, label: kind === "text" ? "Neuer Text" : "", color: "", size, align: kind === "text" ? "left" : "center", feedback: "", extras: [], cue: "", stroke: isShape({ kind }) ? 6 : 0 });
+             autostart: true, label: kind === "text" ? "Neuer Text" : "", color: "", size, align: kind === "text" ? "left" : "center", feedback: "", extras: [], cue: "", stroke: isShape({ kind }) ? 6 : 0, low: 0, high: 225 });
   }
   function duplicate() { const e = current(); if (e) insert(JSON.parse(JSON.stringify(e))); }
   function remove() {
@@ -299,11 +299,12 @@
     const l = el("label", "stoggle"), i = el("input"); i.type = "checkbox"; i.checked = value;
     l.append(i, el("span", "", text)); parent.append(l); bind(i, "", set);
   }
-  function number(parent, name, get, lo, hi, set) {
-    const i = field(parent, name, numInput(get(), lo, hi));
-    i.addEventListener("input", () => { if (i.value !== "" && +i.value >= lo && +i.value <= hi) change(() => set(Math.round(+i.value)), name); });
+  function number(parent, name, get, lo, hi, set) {      // hängt eine Grenze von einem anderen Feld ab, ist sie eine Funktion
+    const at = (v) => typeof v === "function" ? v() : v;
+    const i = field(parent, name, numInput(get(), at(lo), at(hi)));
+    i.addEventListener("input", () => { if (i.value !== "" && +i.value >= at(lo) && +i.value <= at(hi)) change(() => set(Math.round(+i.value)), name); });
     i.addEventListener("change", () => {      // beim Verlassen auf den erlaubten Bereich begrenzen
-      if (i.value !== "") change(() => set(Math.round(clamp(+i.value, lo, hi))), name);
+      if (i.value !== "") change(() => set(Math.round(clamp(+i.value, at(lo), at(hi)))), name);
       i.value = get();
     });
   }
@@ -494,7 +495,12 @@
       if (!opts.some(o => o[0] === e.ref)) opts.unshift([e.ref, e.ref ? e.ref + " (gibt es nicht)" : opts.length ? "Bitte wählen" : `Noch kein Objekt „${what}“ in der Show`]);
       bind(field(props, what, selectInput(opts, e.ref)), "", v => { e.ref = v; e.cue = ""; }).addEventListener("change", form);
     }
-    if (e.action === "speed") props.append(el("p", "", "Im Takt der Musik antippen, ab dem zweiten Mal gilt das Tempo. Es wirkt auf alle Sequenzen mit diesem Speed Master."));
+    if (e.action === "speed" && e.kind === "fader") {
+      const two = el("div", "two"); props.append(two);
+      number(two, "Ganz unten (BPM)", () => e.low, 0, () => e.high - 1, v => { e.low = v; });
+      number(two, "Ganz oben (BPM)", () => e.high, () => e.low + 1, 600, v => { e.high = v; });
+      props.append(el("p", "", "Wirkt auf alle Sequenzen mit diesem Speed Master. Bei 0 BPM bleiben ihre Effekte stehen. Je kleiner der Bereich, desto genauer trifft man ein Tempo."));
+    } else if (e.action === "speed") props.append(el("p", "", "Im Takt der Musik antippen, ab dem zweiten Mal gilt das Tempo. Es wirkt auf alle Sequenzen mit diesem Speed Master."));
     if (e.action === "group") props.append(el("p", "", "Begrenzt die Helligkeit aller Geräte der Gruppe, egal welche Sequenz läuft. 100 % ist die normale Stellung."));
     if (e.action !== "sequence") return;
     if (e.kind === "fader") {

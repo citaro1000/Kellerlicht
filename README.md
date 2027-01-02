@@ -208,10 +208,11 @@ Neue Sequenzen (per `Store` oder Import) landen automatisch auf dem ersten freie
 - **Speed Master Multiplikator:** Er macht alle Phaser einer Sequenz schneller oder langsamer, zum Beispiel einen Strobe mit 4 viermal
   so schnell. Darunter steht, mit wie viel BPM die Phaser damit laufen. Er wirkt auch, wenn die Sequenz keinem Speed Master folgt.
 - **Prioritäten:** Die Priorität steht im Fenster *Sequenzen* und hinter ⚙ am Executor. Für einen Strobe, der alles überdeckt: Priorität Swap und Tastenfunktion Temp.
-- **Tempo (BPM):** Unten neben dem Grand Master einen der 16 Speed Master wählen, BPM eingeben oder **TAP** im Takt antippen. Das Tempo
+- **Tempo (BPM):** Unten neben dem Grand Master einen der 16 Speed Master wählen, dann den Regler ziehen (0 bis 225 BPM wie in
+  grandMA3), BPM eingeben (bis 600) oder **TAP** im Takt antippen. Das Tempo
   wirkt auf alle Phaser der Sequenzen mit diesem Speed Master: 60 BPM ist das gespeicherte Tempo, 120 doppelt so schnell.
   Welche Sequenz welchem folgt, steht im Fenster *Sequenzen*. TAP gibt es auch als Button in Layouts, auf der
-  Bedienseite und als MIDI-Taste (Befehl `SpeedMaster 1 Tap`). Beim Import aus grandMA3 kommen Nummern, Namen und Zuordnung mit, das
+  Bedienseite und als MIDI-Taste (Befehl `SpeedMaster 1 Tap`), den Regler als Fader auf der Bedienseite und an den Midicraft-Pulten. Beim Import aus grandMA3 kommen Nummern, Namen und Zuordnung mit, das
   Tempo nicht: einmal einstellen, danach bleibt es bei jeder neuen Übertragung erhalten.
 - **Executor-Tasten:** Im Bearbeiten-Modus öffnet ⚙ an jedem Executor die Tastenbelegung.
   Funktionen: Go+, Go−, Off, Toggle, Temp (an solange gedrückt), Flash (voll solange gedrückt),
@@ -254,9 +255,11 @@ die Größe ändern, rechts belegen. Jede Änderung ist sofort gespeichert und a
   **Startet Cue:** Hat die Sequenz mehrere Cues, kann ein Button mit Toggle oder Go+ genau eine davon starten.
   **Schaltet zusätzlich:** Der Button kann beim Drücken weitere Sequenzen aus- oder einschalten, weiterschalten (Go+) oder
   umschalten (Toggle). Bei einer Toggle-Taste passiert das nur beim Einschalten.
-- **Fader:** Helligkeit einer Sequenz, Groupmaster einer Gruppe oder Gesamthelligkeit (Grand Master). Bei Sequenzen startet
+- **Fader:** Helligkeit einer Sequenz, Groupmaster einer Gruppe, Gesamthelligkeit (Grand Master) oder Tempo (Speed Master). Bei Sequenzen startet
   Hochziehen die Sequenz, ganz unten schaltet sie aus (abschaltbar). Ein Groupmaster begrenzt die Helligkeit aller Geräte der
   Gruppe, egal welche Sequenz läuft. In der Kommandozeile: `FaderMaster Group 1 At 50`.
+  **Tempo:** Der Fader geht von 0 bis 225 BPM, bei 0 bleiben die Effekte stehen. Ein kleinerer Bereich, zum Beispiel 90 bis 180,
+  lässt sich genauer treffen und hält Gäste von extremen Werten fern.
 - **Farbfeld:** Antippen oder Ziehen speichert die Farbe in ein Color-Preset (4.x). Geräte mit Farbrad bekommen die
   nächstliegende Farbe, die in den übrigen Color-Presets für sie gespeichert ist. Alle Cues, die diesem Preset folgen,
   ändern sich sofort mit. Cues folgen einem Preset, wenn sie damit gespeichert wurden (`Fixture 1 Thru 4 At Preset 4.1`, dann
@@ -319,7 +322,8 @@ Aufbau und Notennummern stammen aus dem Handbuch des Herstellers.
 3. Taste oder Regler im Bild anklicken (oder am Pult benutzen), Funktion wählen, **Zuweisen**.
 
 - **Tasten** können dasselbe wie die Tasten des LPK25, auch Temp und Flash.
-- **Fader, Potis und Encoder** regeln die Helligkeit eines Executors, einer Sequenz oder einer Gruppe oder den Grandmaster.
+- **Fader, Potis und Encoder** regeln die Helligkeit eines Executors, einer Sequenz oder einer Gruppe, den Grandmaster oder das Tempo eines
+  Speed Masters. Der Bereich ist wählbar (ab Werk 0 bis 225 BPM). Bis 127 BPM Breite trifft der Regler jedes ganze Tempo.
   *Helligkeit mit Start* schaltet die Sequenz beim Aufziehen ein und bei 0 wieder aus. Noten und Controller werden
   beide verstanden. Encoder müssen am Pult auf absolute Werte stehen.
 - **LEDs:** Belegte Tasten leuchten in der Farbe ihrer Funktion, hell sobald sie aktiv ist. Ohne fest eingestellten Kanal

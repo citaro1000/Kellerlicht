@@ -86,14 +86,21 @@ def test_keys_and_functions_are_checked(tmp_path, monkeypatch):
         for key, body, status in (("push/b1", {"kind": "executor", "ref": "201", "function": "flash"}, 200),
                                   ("push/b1", {"kind": "grandmaster"}, 400),
                                   ("push/b1", {"kind": "sequence", "ref": "1", "function": "master"}, 400),
+                                  ("push/b1", {"kind": "speed", "ref": "1"}, 400),
+                                  ("fade/f3", {"kind": "speed", "ref": "0", "function": "master"}, 400),
+                                  ("fade/f3", {"kind": "speed", "ref": "7", "function": "master", "low": 90, "high": 90}, 400),
+                                  ("fade/f3", {"kind": "speed", "ref": "7", "function": "master", "low": 60, "high": 187}, 200),
                                   ("fade/f1", {"kind": "grandmaster"}, 200),
                                   ("fade/f1", {"kind": "macro", "ref": "3"}, 400),
                                   ("fade/f1", {"kind": "sequence", "ref": "1", "function": "go"}, 400),
                                   ("fade/f2", {"kind": "sequence", "ref": "1", "function": "start"}, 200)):
             assert (await client.put(f"/api/midi/map/{key}", json=body)).status == status, (key, body)
-        assert set(app.show.midi_map) == {"push/b1", "fade/f1", "fade/f2"}
+        assert set(app.show.midi_map) == {"push/b1", "fade/f1", "fade/f2", "fade/f3"}
         app.show.save()
         assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == app.show.midi_map
+        saved = app.show.to_json()["midi"]                   # ohne eigenen Bereich wie bisher, sonst gälten alte Shows als geändert
+        assert saved["fade/f1"] == {"kind": "grandmaster", "ref": "", "function": "go", "label": ""}
+        assert (saved["fade/f3"]["low"], saved["fade/f3"]["high"]) == (60, 187)
         await client.delete("/api/midi/map/push/b1")
         assert "push/b1" not in app.show.midi_map
     run(tmp_path, monkeypatch, check)
@@ -132,6 +139,19 @@ def test_push_and_fade_on_one_port_by_channel(tmp_path, monkeypatch):
         assert not app.midi.message()["pulte"]["push"]["warn"]
         await enable(client, "fade", channel=1)
         assert "FADE" in app.midi.message()["pulte"]["push"]["warn"]
+    run(tmp_path, monkeypatch, check)
+
+
+def test_fader_sets_the_tempo(tmp_path, monkeypatch):
+    async def check(app, client, signal, ports):
+        await enable(client, "fade")
+        app.show.midi_map["fade/f1"] = MidiBinding("speed", "7", "master")
+        app.show.midi_map["fade/f2"] = MidiBinding("speed", "2", "master", low=60, high=187)
+        for value, bpm in ((127, 225), (0, 0), (64, 113)):
+            await signal("cc", 10, value)
+            assert app.show.speed(7).bpm == bpm
+        await signal("cc", 11, 90)                  # bei 127 BPM Breite ist jede Stufe genau 1 BPM
+        assert app.show.speed(2).bpm == 150
     run(tmp_path, monkeypatch, check)
 
 

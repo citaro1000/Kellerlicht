@@ -510,6 +510,8 @@ class MidiControl:
         elif binding.kind == "group":
             if int(binding.ref) in show.groups:
                 show.groups[int(binding.ref)].master = percent
+        elif binding.kind == "speed":
+            show.speed(int(binding.ref)).set_bpm(round(binding.low + (binding.high - binding.low) * value / 127))
         else:
             try:
                 seq_no = self._sequence(binding)

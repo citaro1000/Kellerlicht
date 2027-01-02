@@ -1813,7 +1813,7 @@ class Show:
             "views_version": 2,
             "exec_buttons": self.exec_buttons,
             # nur wenn belegt, sonst gälten ältere gespeicherte Shows nach dem Update als geändert
-            **({"midi": {k: dump(b) for k, b in self.midi_map.items()}} if self.midi_map else {}),
+            **({"midi": {k: b.to_json() for k, b in self.midi_map.items()}} if self.midi_map else {}),
             **({"panel": self.panel.to_json()} if self.panel != Panel() else {}),
             "pages": {str(p): {str(e): q for e, q in ex.items()} for p, ex in self.pages.items()},
             "current_page": self.current_page,
