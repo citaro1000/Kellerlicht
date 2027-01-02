@@ -43,6 +43,10 @@ python -m kellerlicht --config config.json
 Dann im Browser `http://<pi-adresse>:8080` öffnen. Autostart: `kellerlicht.service` nach
 `/etc/systemd/system/` kopieren, `sudo systemctl enable --now kellerlicht`.
 
+**Vollbild:** Der Knopf mit den vier Ecken oben rechts blendet die Leisten des Browsers aus, auch auf der Bedienseite für Gäste.
+Zurück geht es mit demselben Knopf oder Esc. Lädt die Seite neu, zum Beispiel nach einem Update, muss man ihn noch einmal drücken.
+iPhones und iPads vor iOS 12 können Webseiten nicht im Vollbild zeigen, dort fehlt der Knopf.
+
 Die normale Oberfläche ist auch für alte Tablets ausgelegt, mindestens iOS 10.3 oder Chrome 57. Was dort fehlt,
 ergänzen `compat.js` und `compat.css`.
 
