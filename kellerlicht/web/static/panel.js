@@ -187,7 +187,7 @@
         mark(n, "on", s.on); n.querySelector("select").disabled = !!s.off;
         if (!isBusy(id)) PanelView.setChoice(n, s.value || "");
       } else if (!isBusy(id)) {
-        if (n.classList.contains("pe-color")) PanelView.setColor(n, s.value || null); else PanelView.setValue(n, s.value || 0);
+        if (n.classList.contains("pe-color")) { PanelView.setColor(n, s.value || null); PanelView.setColors(n, s.colors || [], s.fixed); } else PanelView.setValue(n, s.value || 0);
       }
     });
     if (JSON.stringify(list) !== shownWarnings) {
@@ -330,11 +330,12 @@
       if (!picked[id]) flush();
       if (done) setTimeout(renderState, 650);
     }
-    function touch(p) { if (n.classList.contains("off")) return false; set(PanelView.spotAt(n, p), false); }
+    function locked() { return n.classList.contains("off") || n.classList.contains("fixed"); }
+    function touch(p) { if (locked()) return false; set(PanelView.spotAt(n, p), false); }
     drag(n, touch, touch, function () { if (busy[id] === Infinity) set(n._spot, true); });
     n.addEventListener("keydown", function (ev) {
       var d = { ArrowLeft: [-.02, 0], ArrowRight: [.02, 0], ArrowUp: [0, -.05], ArrowDown: [0, .05] }[ev.key];
-      if (!d || n.classList.contains("off")) return;
+      if (!d || locked()) return;
       ev.preventDefault();
       var spot = n._spot || [0, 0];
       set([(spot[0] + d[0] + 1) % 1, Math.max(0, Math.min(1, spot[1] + d[1]))], true);

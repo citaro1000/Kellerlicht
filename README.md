@@ -264,7 +264,9 @@ die Größe ändern, rechts belegen. Jede Änderung ist sofort gespeichert und a
 - **Farbfeld:** Antippen oder Ziehen speichert die Farbe in ein Color-Preset (4.x). Geräte mit Farbrad bekommen die
   nächstliegende Farbe, die in den übrigen Color-Presets für sie gespeichert ist. Alle Cues, die diesem Preset folgen,
   ändern sich sofort mit. Cues folgen einem Preset, wenn sie damit gespeichert wurden (`Fixture 1 Thru 4 At Preset 4.1`, dann
-  `Store`). Ältere Cues mit genau denselben Farben verknüpft der Designer auf Knopfdruck.
+  `Store`). Ältere Cues mit genau denselben Farben verknüpft der Designer auf Knopfdruck. Oben rechts zeigt das Feld die Farbe,
+  die gerade im Preset steht, auch wenn sie von woanders kam, zum Beispiel durch `Copy Preset`. Bunte Presets und Farbphaser
+  erscheinen als Streifen. Mit **Nur anzeigen** füllt die Farbe das ganze Feld, und Gäste können sie nicht ändern.
 - **Linie** und **Rechteck:** gliedern die Seite, zum Beispiel ein Rahmen um zusammengehörige Tasten. Strichstärke und Farbe sind
   wählbar, das Rechteck gibt es auch als gefüllte Fläche. Beide liegen hinter den anderen Elementen.
 - **Dropdown:** Auswahlliste mit den Cues einer Sequenz, zum Beispiel Farben. Antippen springt zu der Cue, *Aus* schaltet

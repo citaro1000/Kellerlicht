@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from kellerlicht.engine import Show
+from kellerlicht.engine import Phaser, Preset, Show
 from kellerlicht.fixtures import Channel, FixtureType, Library, Mode
+from kellerlicht.parser import ParseError
 from kellerlicht.server import App, load_config
 from kellerlicht.shows import fingerprint
 from kellerlicht.ui_objects import Panel, PanelElement, PanelPage
@@ -308,7 +309,7 @@ def test_feedback_color_and_group_over_socket(tmp_path):
             await ws.send_json({"color": {"id": 5, "value": value}})
             await until(lambda m: m["type"] == "color_done")
         await ws.send_json({"color": {"id": 5, "value": "#ff8000", "done": True}})
-        await until(lambda m: m["type"] == "state" and m["elements"]["5"] == {"value": "#ff8000"})
+        await until(lambda m: m["type"] == "state" and m["elements"]["5"] == {"value": "#ff8000", "colors": ["#ff8000"]})
         assert "4, \"number\": 3" in (tmp_path / "show.json").read_text().replace("\n", "").replace("   ", " ").replace("  ", " ")
         assert (await (await client.get("/api/presets/4.3/cues")).json())["linked"] == 0
         assert (await client.get("/api/presets/1.3/cues")).status == 400
@@ -429,6 +430,47 @@ def test_dropdown_on_switch_uses_its_off_cue(tmp_path):
     assert app.panel._element_state(e) == {"on": True, "value": "2"}
     show.choose_cue(7, None)
     assert list(show.variables.values()) == ["0"] and app.panel._element_state(e) == {"on": False, "value": ""}
+
+
+def test_color_field_shows_what_the_preset_holds(tmp_path):
+    show = color_show(tmp_path, 'Fixture 1 Thru 3 Attribute "ColorAdd_B" At 100', "Store Preset 4.2", "ClearAll")
+    assert show.preset_colors(1) == ["#ff0000"] and show.preset_colors(2) == ["#0000ff"] and show.preset_colors(9) == []
+    show.execute("Copy Preset 4.2 At 4.1")
+    assert show.preset_colors(1) == ["#0000ff"]                          # von woanders geändert
+    show.presets[(4, 1)].values[2] = {"ColorAdd_R": 100, "ColorAdd_G": 0, "ColorAdd_B": 0}
+    assert show.preset_colors(1) == ["#0000ff", "#ff0000"]               # bunt
+    show.presets[(4, 3)] = Preset(4, 3, {}, phasers=[Phaser([1], "ColorAdd_R", "steps", steps=[100, 0]),
+                                                     Phaser([1], "ColorAdd_G", "steps", steps=[0, 100])])
+    assert show.preset_colors(3) == ["#ff0000", "#00ff00"]
+    del show.patch[1], show.patch[2], show.patch[3]
+    assert show.preset_colors(1) == []
+
+
+def test_color_field_shows_color_wheels(tmp_path):
+    lib = Library(tmp_path / "lib")
+    lib.types["spot"] = FixtureType("Spot", modes=[Mode("8CH", [Channel("Color1", [1]), Channel("Dimmer", [2])])])
+    show = Show(lib, tmp_path / "wheel.json")
+    show.execute('Patch Fixture 1 Type "RGB Par" Address 1.1')
+    show.execute('Patch Fixture 11 Type "Spot" Address 1.101')
+    show.presets[(4, 1)] = Preset(4, 1, {1: {"ColorAdd_R": 100.0}, 11: {"Color1": 4.0}})
+    show.presets[(4, 7)] = Preset(4, 7, {11: {"Color1": 4.0}})
+    show.presets[(4, 8)] = Preset(4, 8, {11: {"Color1": 30.0}})
+    assert show.preset_colors(7) == ["#ff0000"] and show.preset_colors(8) == []
+
+
+def test_readonly_color_field(tmp_path):
+    app = make_app(tmp_path)
+    app.show = color_show(tmp_path)
+    app.show.panel = Panel.from_dict({"elements": [{"id": 1, "kind": "color", "action": "preset", "ref": "4.1"},
+                                                   {"id": 2, "kind": "color", "action": "preset", "ref": "4.1", "readonly": True}]})
+    state = json.loads(app.panel.messages()["state"])["elements"]
+    assert state["1"] == {"value": "#ff0000", "colors": ["#ff0000"]} and state["2"]["fixed"] is True
+    assert app.show.state()["panel_colors"] == {"4.1": ["#ff0000"]}
+    with pytest.raises(ParseError):
+        app.panel._pick(2, "#00ff00", True)
+    app.panel._pick(1, "#00ff00", False)
+    assert app.show.preset_colors(1) == ["#00ff00"]
+    assert [e.get("readonly") for e in app.show.panel.to_json()["elements"]] == [None, True]
 
 
 def test_goto_button_and_extra(tmp_path):

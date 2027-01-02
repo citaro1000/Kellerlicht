@@ -117,6 +117,17 @@
   }
 
   // ---------------------------------------------------------------- Fläche
+  function showColor(n, e) {                  // wie auf der Bedienseite: was gerade im Preset steht
+    const colors = (state && state.panel_colors && state.panel_colors[e.ref]) || [];
+    PanelView.setColor(n, colors.length === 1 ? colors[0] : null);
+    PanelView.setColors(n, colors, !!e.readonly);
+  }
+  window.addEventListener("kl-state", () => {
+    if (!isOpen() || !panel || drag) return;
+    stage.querySelectorAll(".pe-color").forEach(n => {
+      const e = sheet().elements.find(o => o.id === +n.dataset.id); if (e) showColor(n, e);
+    });
+  });
   function draw() {
     if (!isOpen()) return;
     stage.className = "pstage" + (snap ? " grid" : "");
@@ -126,7 +137,7 @@
       const n = PanelView.create(Object.assign({}, e, { label: label(e), options: [["", "Aus"], ...cueOptions(e.ref)], bpm: e.action === "speed" ? [e.low, e.high] : null }), false);
       if (e.action === "sequence") PanelView.tint(n, appearance(e));
       if (e.kind === "fader") PanelView.setValue(n, e.action !== "speed" ? 70 : speedOf(e.ref) ? speedOf(e.ref).bpm : e.low);
-      if (e.kind === "color") PanelView.setSpot(n, [.6, .1]);
+      if (e.kind === "color") showColor(n, e);
       if (e.kind === "button" && e.action === "speed" && speedOf(e.ref)) PanelView.setTempo(n, speedOf(e.ref).bpm);
       if (problem(e)) n.append(el("span", "unset", problem(e)));
       n.classList.toggle("sel", e.id === selected);
@@ -468,8 +479,9 @@
     if (e.ref && !opts.some(o => o[0] === e.ref)) opts.push([e.ref, e.ref + " (wird beim ersten Antippen angelegt)"]);
     else opts.push([free, free + " neu anlegen, mit allen Farblampen"]);
     if (!e.ref) opts.unshift(["", "Bitte wählen"]);
-    bind(field(props, "Speichert die Farbe in Preset", selectInput(opts, e.ref)), "", v => { e.ref = v; }).addEventListener("change", form);
-    if (!e.ref) return;
+    bind(field(props, "Color-Preset", selectInput(opts, e.ref)), "", v => { e.ref = v; }).addEventListener("change", form);
+    check(props, "Nur anzeigen: zeigt die Farbe aus dem Preset, lässt sich aber nicht antippen", !!e.readonly, v => { e.readonly = v; setTimeout(form); });
+    if (!e.ref || e.readonly) return;
     const info = el("p", "", "Alle Cues, die diesem Preset folgen, ändern beim Antippen ihre Farbe mit."), more = el("button");
     props.append(info, more); more.style.display = "none";
     const ask = async (method) => {

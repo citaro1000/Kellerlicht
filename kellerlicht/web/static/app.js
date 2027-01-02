@@ -31,7 +31,7 @@ function connect() {
   ws.addEventListener("message", (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === "ui" || m.type.startsWith("midi")) window.dispatchEvent(new CustomEvent("kl-midi", { detail: m }));
-    if (m.type === "state") { state = m.state; renderState(); }
+    if (m.type === "state") { state = m.state; renderState(); window.dispatchEvent(new CustomEvent("kl-state")); }
     else if (m.type === "ui") { ui = m.ui; renderViews(); renderMain(true); window.dispatchEvent(new CustomEvent("kl-ui", { detail: ui })); }
     else if (m.type === "usb") {
       outputs = m.outputs;
