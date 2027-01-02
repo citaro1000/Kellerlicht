@@ -43,6 +43,10 @@ python -m kellerlicht --config config.json
 Dann im Browser `http://<pi-adresse>:8080` öffnen. Autostart: `kellerlicht.service` nach
 `/etc/systemd/system/` kopieren, `sudo systemctl enable --now kellerlicht`.
 
+**Vollbild:** Der Knopf mit den vier Ecken oben rechts blendet die Leisten des Browsers aus, auch auf der Bedienseite für Gäste.
+Zurück geht es mit demselben Knopf oder Esc. Lädt die Seite neu, zum Beispiel nach einem Update, muss man ihn noch einmal drücken.
+iPhones und iPads vor iOS 12 können Webseiten nicht im Vollbild zeigen, dort fehlt der Knopf.
+
 Die normale Oberfläche ist auch für alte Tablets ausgelegt, mindestens iOS 10.3 oder Chrome 57. Was dort fehlt,
 ergänzen `compat.js` und `compat.css`.
 
@@ -432,6 +436,14 @@ Nach dem Abziehen und Wiedereinstecken läuft die Ausgabe von selbst weiter.
 `sudo usermod -aG dialout $USER`, dann neu anmelden.
 **Windows:** Das Interface muss im Geräte-Manager als COM-Anschluss erscheinen, sonst den
 [VCP-Treiber von FTDI](https://ftdichip.com/drivers/vcp-drivers/) installieren.
+
+**Das Interface sendet, aber die Lampen reagieren nicht:**
+
+* Steht neben dem Zustand „ist nichts gepatcht“, passt das Universum nicht zu den Geräten in der Show.
+* Bei selbst verdrahteten RS485-Kabeln A und B tauschen: A/D+ gehört an XLR 3, B/D− an XLR 2, GND an XLR 1.
+  Die Signal-LED eines Splitters leuchtet oft auch bei vertauschten Adern.
+* Ans Ende der DMX-Leitung gehört ein Abschlusswiderstand (120 Ω).
+* Die Bauart einmal fest auf „Open DMX“ oder „DMX USB Pro“ stellen.
 
 ## FX5 USB-DMX-Interface (experimentell)
 

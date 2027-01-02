@@ -24,8 +24,12 @@ TYPE_NAMES = {"open": "Open DMX", "pro": "DMX USB Pro"}
 FPS = {"open": 30, "pro": 40}
 RETRY_SECONDS = 2.0
 
+DMX_BAUD = 250000
+BREAK_BAUD = 57600
+BREAK_SECONDS = 0.002      # 0,2 ms für das Byte, der Rest für die USB-Verzögerung
+
 # 513 Slots zu 11 Bit bei 250 kBaud, plus Reserve für USB-Verzögerung
-FRAME_SECONDS = 513 * 11 / 250000 + 0.003
+FRAME_SECONDS = 513 * 11 / DMX_BAUD + 0.003
 
 SEND_DMX = 6
 GET_SERIAL = 10
@@ -51,7 +55,7 @@ def find_device() -> str:
 def open_port(device: str):
     import serial
 
-    ser = serial.Serial(baudrate=250000, bytesize=8, parity=serial.PARITY_NONE,
+    ser = serial.Serial(baudrate=DMX_BAUD, bytesize=8, parity=serial.PARITY_NONE,
                         stopbits=serial.STOPBITS_TWO, timeout=0.2, write_timeout=1)
     ser.port = device
     ser.rts = False    # schaltet bei Open-DMX-Interfaces den RS485-Treiber auf Senden
@@ -71,14 +75,18 @@ def detect_type(ser) -> str:
 
 
 def send_open(ser, slots: bytes) -> None:
-    ser.break_condition = True      # Break mindestens 88 µs
-    time.sleep(0.0002)
-    ser.break_condition = False     # Mark-after-Break mindestens 8 µs
-    time.sleep(0.00002)
+    # Der Break ist ein Nullbyte mit niedriger Baudrate: Startbit und 8 Datenbits halten die Leitung 156 µs auf 0,
+    # die Stoppbits danach sind der Mark-after-Break. Der Break-Befehl des Chips (break_condition) genügt nicht:
+    # Viele RS485-Interfaces schalten ihren Sender über TXDEN nur ein, während der Chip Bytes sendet. Dann kommen zwar
+    # Daten auf die Leitung, aber kein Break, und die Geräte erkennen keinen Anfang.
+    ser.baudrate = BREAK_BAUD
+    ser.write(b"\x00")
+    time.sleep(BREAK_SECONDS)
+    ser.baudrate = DMX_BAUD
     end = time.monotonic() + FRAME_SECONDS
     ser.write(slots)
-    # write() kehrt zurück, bevor der Chip fertig gesendet hat. Ein zu früher Break würde die letzten
-    # Kanäle abschneiden. flush() hilft nicht: pyserial wartet darin unter Windows in 50-ms-Schritten.
+    # write() kehrt zurück, bevor der Chip fertig gesendet hat. Ein zu früher Wechsel der Baudrate würde die letzten
+    # Kanäle verfälschen. flush() hilft nicht: pyserial wartet darin unter Windows in 50-ms-Schritten.
     time.sleep(max(0.0, end - time.monotonic()))
 
 

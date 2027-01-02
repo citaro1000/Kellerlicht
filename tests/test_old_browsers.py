@@ -40,3 +40,14 @@ def test_pointer_fallback_reports_the_end_of_a_drag():
     """Der Designer speichert erst bei lostpointercapture. Ohne Pointer-Events (iOS vor 13) muss compat.js es melden."""
     code = (Path(__file__).parent.parent / "kellerlicht/web/static/compat.js").read_text(encoding="utf-8")
     assert 'fire("lostpointercapture"' in code
+
+
+@pytest.mark.parametrize("name", ["index.html", "panel.html"])
+def test_fullscreen_button_stays_hidden_until_the_browser_can_do_it(name):
+    """iPhones und iPads vor iOS 12 können kein Vollbild für Webseiten. Dort soll kein toter Knopf stehen."""
+    html = (STATIC / name).read_text(encoding="utf-8")
+    assert re.search(r'<button id="fullbtn"[^>]* hidden>', html)
+    assert html.index('id="fullbtn"') < html.index('src="/static/fullscreen.js"')
+    script = (STATIC / "fullscreen.js").read_text(encoding="utf-8")
+    for prefixed in ("webkitRequestFullscreen", "webkitExitFullscreen", "webkitFullscreenEnabled", "webkitFullscreenElement", "webkitfullscreenchange"):
+        assert prefixed in script                      # iPad vor iOS 16.4, Chrome vor 71
