@@ -156,7 +156,7 @@ def test_guest_page_runs_on_old_browsers():
     static = Path(__file__).parent.parent / "kellerlicht" / "web" / "static"
     new = (r"=>|`|\b(?:let|const|class|async|await)\s|\.\.\.|\?\.|\?\?"
            r"|\.(?:replaceChildren|append|prepend|(?<!classList\.)remove|closest|matches|toggle|dataset|includes|padStart)\b|new (?:Map|Set)\b")
-    for name in ("panel.js", "panel-view.js"):
+    for name in ("panel.js", "panel-view.js", "fullscreen.js"):
         code = re.sub(r"//.*", "", (static / name).read_text(encoding="utf-8").replace("ws://", "").replace("wss://", ""))
         assert re.findall(new, code) == [], name
 
