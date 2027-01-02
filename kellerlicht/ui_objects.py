@@ -139,6 +139,7 @@ class PanelElement:
     feedback: str = ""            # Button leuchtet mit Sequenz „12“ oder nur bei deren Cue „12:3“, leer = eigene Sequenz
     extras: list[dict] = field(default_factory=list)    # Button: schaltet beim Drücken weitere Sequenzen, {"ref": "3", "function": "off"}
     cue: str = ""                 # Button auf Sequenz mit go oder toggle: startet diese Cue, leer = der Reihe nach
+    readonly: bool = False        # Farbfeld zeigt die Farbe des Presets nur an
     stroke: int = 0               # Strichstärke von Linie und Rechteck. Rechteck mit 0 = gefüllte Fläche
 
     def __post_init__(self) -> None:
@@ -166,7 +167,7 @@ class PanelElement:
             raise ValueError("Ungültige Zusatzfunktion")
         if self.color and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
             raise ValueError(f"Ungültige Farbe: {self.color}")
-        self.solo, self.autostart = bool(self.solo), bool(self.autostart)
+        self.solo, self.autostart, self.readonly = bool(self.solo), bool(self.autostart), bool(self.readonly)
         self.size = _number(self.size, 10, 300)
         self.stroke = _number(self.stroke, 1 if self.kind == "line" else 0, 40)
 
@@ -229,7 +230,7 @@ class Panel:
         d = asdict(self)
         for p in d["pages"]:
             for e in p["elements"]:
-                for key in ("feedback", "extras", "cue", "stroke"):
+                for key in ("feedback", "extras", "cue", "stroke", "readonly"):
                     if not e[key]:
                         del e[key]
         if [(p.id, p.name) for p in self.pages] == [(1, FIRST_PAGE)]:

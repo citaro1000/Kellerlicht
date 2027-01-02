@@ -22,7 +22,7 @@ window.PanelView = (function () {
     } else add(n, node("span", "plabel"));
     if (e.kind === "color") {
       var thumb = node("div", "pthumb");
-      thumb.style.display = "none"; add(n, add(node("div", "pfield"), thumb));
+      thumb.style.display = "none"; add(n, add(node("div", "pfield"), thumb), node("div", "pnow"));
       if (live) { n.tabIndex = 0; n.setAttribute("role", "slider"); n.setAttribute("aria-label", e.label); }
     }
     if (e.kind === "select") add(n, selectBox(e, live));
@@ -73,9 +73,12 @@ window.PanelView = (function () {
     } else list.textContent = (e.options[1] || e.options[0])[1];
     add(box, list);
     var colors = e.options.map(function (o) { return o[2]; }).filter(function (c, i, all) { return c && all.indexOf(c) === i; });
-    if (colors.length) add(box, node("div", "pcolors")).lastChild.style.backgroundImage = "linear-gradient(to right, " +
-      colors.map(function (c, i) { return c + " " + 100 * i / colors.length + "%, " + c + " " + 100 * (i + 1) / colors.length + "%"; }).join(", ") + ")";
+    if (colors.length) add(box, node("div", "pcolors")).lastChild.style.backgroundImage = stripes(colors);
     return box;
+  }
+  function stripes(colors) {
+    return "linear-gradient(to right, " +
+      colors.map(function (c, i) { return c + " " + 100 * i / colors.length + "%, " + c + " " + 100 * (i + 1) / colors.length + "%"; }).join(", ") + ")";
   }
   function setChoice(n, value) {
     var list = n.querySelector("select");
@@ -123,6 +126,7 @@ window.PanelView = (function () {
     n._spot = spot; n._color = color;
     thumb.style.display = ""; thumb.style.left = spot[0] * 100 + "%"; thumb.style.top = spot[1] * 100 + "%";
     thumb.style.background = color;
+    setColors(n, [color], false);
     if (n.hasAttribute("role")) { n.setAttribute("aria-valuetext", color); n.setAttribute("aria-valuenow", Math.round(spot[0] * 360)); }
     return color;
   }
@@ -131,10 +135,21 @@ window.PanelView = (function () {
     if (color) { setSpot(n, colorSpot(color, n._spot)); n._color = color; }
     else { n._color = color; n.querySelector(".pthumb").style.display = "none"; }
   }
+  // Farben, die im Preset stehen: als Feld neben dem Namen, bei einem Farbfeld nur zum Anzeigen (fixed) auf der ganzen Fläche
+  function setColors(n, colors, fixed) {
+    var key = (fixed ? "fest " : "") + colors.join(" ");
+    if (n._colors === key) return;
+    n._colors = key;
+    var now = n.querySelector(".pnow"), field = n.querySelector(".pfield"), paint = colors.length ? stripes(colors) : "";
+    if (fixed) n.classList.add("fixed"); else n.classList.remove("fixed");
+    now.style.display = colors.length && !fixed ? "" : "none"; now.style.backgroundImage = paint;
+    field.style.background = fixed ? paint || "#2a2a2a" : "";
+    if (n.hasAttribute("role")) { n.setAttribute("aria-disabled", !!fixed); n.setAttribute("aria-valuetext", colors.join(", ")); }
+  }
   function spotAt(n, ev) {
     var r = n.querySelector(".pfield").getBoundingClientRect(), y = limit((ev.clientY - r.top) / r.height);
     return [limit((ev.clientX - r.left) / r.width), y < .04 ? 0 : y > .96 ? 1 : y];
   }
   return { create: create, place: place, tint: tint, setValue: setValue, setTempo: setTempo, setChoice: setChoice, valueAt: valueAt, isWide: isWide,
-           setSpot: setSpot, setColor: setColor, spotAt: spotAt };
+           setSpot: setSpot, setColor: setColor, setColors: setColors, spotAt: spotAt };
 })();

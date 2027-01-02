@@ -885,17 +885,62 @@ class Show:
         """Farbe des ersten Geräts mit Farbmischung im Preset als „#rrggbb“."""
         p = self.presets.get((4, number))
         for fid, vals in p.values.items() if p else ():
-            if fid not in self.patch:
-                continue
-            get = lambda name: vals.get(self.match_attribute(fid, name) or "") or 0.0
-            if self.match_attribute(fid, "ColorAdd_R"):
-                rgb = [get(f"ColorAdd_{c}") + get("ColorAdd_W") for c in "RGB"]
-            elif self.match_attribute(fid, "ColorSub_C"):
-                rgb = [100.0 - get(f"ColorSub_{c}") for c in "CMY"]
-            else:
-                continue
-            return "#" + "".join(f"{round(max(0.0, min(100.0, v)) * 2.55):02x}" for v in rgb)
+            if fid in self.patch and (names := self._mix_names(fid)):
+                return _mixed(vals, names)
         return None
+
+    def _mix_names(self, fid: int) -> dict[str, str]:
+        """Attribute der Farbmischung: {"R": …, "G": …, "B": …, "W": …} oder {"C": …, "M": …, "Y": …}."""
+        for kind, keys in (("Add", "RGBW"), ("Sub", "CMY")):
+            if self.match_attribute(fid, f"Color{kind}_{keys[0]}"):
+                return {k: a for k in keys if (a := self.match_attribute(fid, f"Color{kind}_{k}"))}
+        return {}
+
+    def preset_colors(self, number: int) -> list[str]:
+        """Farben, die in Color-Preset 4.number stehen, ohne Wiederholung. Mehrere bei bunten Presets und Farbphasern.
+
+        Gezählt werden nur Geräte vom Typ des ersten: andere Typen brauchen für dieselbe Farbe oft andere Werte."""
+        p = self.presets.get((4, number))
+        if p is None:
+            return []
+        fixtures = self._preset_fixtures(p) or (list(self.patch) if p.universal else [])
+        kind = lambda f: (self.patch[f].type_name, self.patch[f].mode)
+        first = next((f for f in fixtures if self._mix_names(f)), None)
+        if first is None:
+            return self._wheel_shown(p, fixtures)
+        names, colors = self._mix_names(first), []
+        for fid in fixtures:
+            if kind(fid) != kind(first):
+                continue
+            vals = p.values_for(self, fid)
+            steps = {x.attribute: x.steps or [x.low, x.high] for x in p.phasers if fid in x.fixtures and x.attribute in names.values()}
+            if not steps and not any(vals.get(a) is not None for a in names.values()):
+                continue
+            for i in range(max(map(len, steps.values()), default=1)):
+                now = {a: v for a, s in steps.items() if (v := s[i % len(s)]) is not None}
+                color = _mixed({**vals, **now}, names)
+                if all(_color_gap(color, c) > 24 for c in colors):
+                    colors.append(color)
+            if len(colors) >= 8:
+                break
+        return colors[:8]
+
+    def _wheel_shown(self, p: Preset, fixtures: list[int]) -> list[str]:
+        """Nur Geräte mit Farbrad: die Farbe verrät ein anderes Color-Preset mit derselben Stellung."""
+        known, colors = self._wheel_colors(p.number), []
+        for fid in fixtures:
+            wheel = next((a for a in self.attributes(fid) if re.fullmatch(r"Color\d+", a)), None)
+            place = p.values_for(self, fid).get(wheel) if wheel else None
+            if place is None:
+                continue
+            for rgb, other in known:
+                v = other.values_for(self, fid).get(wheel)
+                if v is not None and abs(v - place) < 0.01:
+                    color = "#" + "".join(f"{round(c * 255):02x}" for c in rgb)
+                    if color not in colors:
+                        colors.append(color)
+                    break
+        return colors[:8]
 
     def _refresh_group(self, number: int, before: list[int]) -> None:
         """Berechnet die Rezepte der Gruppe neu: Werte weg von den alten Fixtures, hin zu den neuen."""
@@ -1663,6 +1708,8 @@ class Show:
                          "type_name": PRESET_TYPES[p.ptype],
                          "preview": self._preset_preview(p)}
                         for _, p in sorted(self.presets.items())],
+            # Farben hinter den Farbfeldern der Bedienseite, für den Designer
+            "panel_colors": {e.ref: self.preset_colors(int(e.ref[2:])) for e in self.panel.elements if e.kind == "color" and e.ref},
             "attributes": self.selection_attributes(vals),
             "selection_grid": self.selection_grid(),
             "sequences": [{
@@ -1891,6 +1938,17 @@ def _assignments(command: str) -> tuple[tuple[str, str], ...]:
 def _rgb(color: str) -> tuple[float, ...]:
     """„#rrggbb“ als drei Werte von 0 bis 1."""
     return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def _mixed(vals: dict[str, float], names: dict[str, str]) -> str:
+    """Farbmischung eines Geräts als „#rrggbb“. names: siehe Show._mix_names."""
+    get = lambda k: vals.get(names.get(k, "")) or 0.0
+    rgb = [100.0 - get(c) for c in "CMY"] if "C" in names else [get(c) + get("W") for c in "RGB"]
+    return "#" + "".join(f"{round(max(0.0, min(100.0, v)) * 2.55):02x}" for v in rgb)
+
+
+def _color_gap(a: str, b: str) -> float:
+    return max(abs(x - y) for x, y in zip(_rgb(a), _rgb(b))) * 255
 
 
 def _match_names(names: dict, pattern: str) -> list:

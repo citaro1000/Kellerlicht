@@ -98,10 +98,13 @@ class PanelControl:
         if e.action == "group":
             return bool(e.ref) and int(e.ref) in show.groups
         if e.action == "preset":
-            return bool(e.ref) and show.can_pick_color(int(e.ref[2:]))
+            return bool(e.ref) and (self._pickable(e) or bool(show.preset_colors(int(e.ref[2:]))))
         if e.action == "speed":
             return bool(e.ref)
         return e.action != "command" or bool(e.ref.strip())
+
+    def _pickable(self, e: PanelElement) -> bool:
+        return not e.readonly and self.app.show.can_pick_color(int(e.ref[2:]))
 
     def _options(self, e: PanelElement) -> dict:
         """Auswahl eines Dropdowns: [Cue, Name]. Der leere Wert schaltet aus."""
@@ -125,14 +128,16 @@ class PanelControl:
 
     def _value(self, e: PanelElement) -> dict:
         if not self._usable(e):
-            return {"off": True}
+            return {"off": True, **({"fixed": True} if e.readonly else {})}
         show = self.app.show
         if e.action == "grandmaster":
             return {"value": round(show.grandmaster)}
         if e.action == "group":
             return {"value": round(show.groups[int(e.ref)].master)}
         if e.action == "preset":
-            return {"value": show.preset_color(int(e.ref[2:]))}
+            colors = show.preset_colors(int(e.ref[2:]))
+            # Der Punkt im Feld steht nur für eine eindeutige Farbe
+            return {"value": colors[0] if len(colors) == 1 else None, "colors": colors, **({} if self._pickable(e) else {"fixed": True})}
         if e.action == "speed":
             # beat0: Serverzeit eines Schlags in ms. Ändert sich nur mit dem Tempo, die Seite rechnet von dort weiter.
             m = show.speed_masters.get(int(e.ref)) or SpeedMaster(int(e.ref))
@@ -162,7 +167,7 @@ class PanelControl:
         p = self.app.show.panel
         keep = ("id", "kind", "x", "y", "w", "h", "color", "size", "align", "stroke")
         page = {"type": "page", "title": p.title, "help": p.help.strip() or PANEL_HELP + "".join(
-                    text for kind, text in (("color", HELP_COLOR), ("select", HELP_SELECT)) if any(e.kind == kind for e in p.elements)),
+                    text for kind, text in (("color", HELP_COLOR), ("select", HELP_SELECT)) if any(e.kind == kind and not e.readonly for e in p.elements)),
                 "width": p.width, "height": p.height,
                 "version": self.app.updater.build.get("version") or "",
                 "pages": [{"id": s.id, "name": s.name or f"Seite {i}", "elements":
@@ -305,6 +310,8 @@ class PanelControl:
             return
         if not self._usable(e):
             raise ParseError("Das Farbfeld ist nicht belegt")
+        if not self._pickable(e):
+            raise ParseError("Dieses Farbfeld zeigt die Farbe nur an")
         self.app.show.set_preset_color(int(e.ref[2:]), color)
         if done:                           # beim Ziehen nicht jede Zwischenfarbe auf die Karte schreiben
             self.app.show.save()
