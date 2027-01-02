@@ -740,6 +740,25 @@ class Show:
         n = self._refresh_preset(target)
         return f"Preset {cmd.preset[0]}.{cmd.preset[1]} auf {target[0]}.{target[1]} kopiert ({n} Cues angepasst)"
 
+    def overwrite_preset(self, source: str, target: str) -> None:
+        """Überschreibt Preset „target“ mit dem Inhalt von „source“, für Tasten im Betrieb.
+
+        Auswahl und Programmer sind davor und danach leer, und die Werte laufen nie durch den Programmer: Am Licht
+        ändert sich nur, was dem Ziel folgt. Das Ziel behält seinen Namen. Gespeichert wird wie bei Makros nicht
+        jedes Mal, sondern mit der nächsten Änderung an der Show."""
+        old, new = (tuple(map(int, ref.split("."))) for ref in (source, target))
+        if old not in self.presets:
+            raise ParseError(f"Preset {source} gibt es nicht")
+        label = self.presets[new].label if new in self.presets else ""
+        self._cmd_clearall(Command(action="clearall"))
+        self._cmd_copy_preset(Command(action="copy_preset", preset=old, params={"target": new}))
+        self.presets[new].label = label
+
+    def preset_holds(self, source: str, target: str) -> bool:
+        """Steht in Preset „target“ gerade der Inhalt von „source“?"""
+        a, b = (self.presets.get(tuple(map(int, ref.split(".")))) for ref in (source, target))
+        return bool(a and b) and (a.values, a.phasers, a.universal) == (b.values, b.phasers, b.universal)
+
     def _refresh_preset(self, key: tuple[int, int], depth: int = 0) -> int:
         """Überträgt den neuen Inhalt eines Presets auf alles, was damit verknüpft ist."""
         p, ref, changed = self.presets[key], f"{key[0]}.{key[1]}", 0
@@ -908,11 +927,16 @@ class Show:
         first = next((f for f in fixtures if self._mix_names(f)), None)
         if first is None:
             return self._wheel_shown(p, fixtures)
-        names, colors = self._mix_names(first), []
+        names, colors, seen = self._mix_names(first), [], set()
         for fid in fixtures:
             if kind(fid) != kind(first):
                 continue
             vals = p.values_for(self, fid)
+            if not p.phasers:                  # meist haben alle dieselbe Farbe, einmal rechnen genügt
+                key = tuple(vals.get(a) for a in names.values())
+                if key in seen:
+                    continue
+                seen.add(key)
             steps = {x.attribute: x.steps or [x.low, x.high] for x in p.phasers if fid in x.fixtures and x.attribute in names.values()}
             if not steps and not any(vals.get(a) is not None for a in names.values()):
                 continue
@@ -1709,7 +1733,8 @@ class Show:
                          "preview": self._preset_preview(p)}
                         for _, p in sorted(self.presets.items())],
             # Farben hinter den Farbfeldern der Bedienseite, für den Designer
-            "panel_colors": {e.ref: self.preset_colors(int(e.ref[2:])) for e in self.panel.elements if e.kind == "color" and e.ref},
+            "panel_colors": {ref: self.preset_colors(int(ref[2:])) for ref in sorted(
+                {e.ref if e.kind == "color" else e.source for e in self.panel.elements if e.action == "preset"}) if ref.startswith("4.")},
             "attributes": self.selection_attributes(vals),
             "selection_grid": self.selection_grid(),
             "sequences": [{

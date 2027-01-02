@@ -291,3 +291,52 @@ def test_speed_slider_in_the_main_window(tmp_path):
             if m["type"] == "state" and m["state"]["speed_masters"][2]["bpm"] == 97:
                 break
     panel_client(tmp_path, check, [BUTTON])
+
+
+def test_button_overwrites_a_preset_unseen(tmp_path):
+    async def check(app, client, post):
+        show = make_show(tmp_path / "neu")
+        show.execute("Copy Preset 4.1 At Preset 4.20")
+        show.presets[4, 20].label = "Farbe 1"
+        show.execute("Copy Preset 4.1 At Preset 4.2")
+        show.set_preset_color(2, "#0000ff")
+        for line in ("ClearAll", "Fixture 1 Thru 2 At Full", "Fixture 1 Thru 2 At Preset 4.20", "Store Sequence 1 Cue 1", "ClearAll"):
+            show.execute(line)
+        show.panel, app.show = app.show.panel, show
+        now = start(show)
+        show.execute("Fixture 1 At Preset 4.1")                       # Reste im Programmer
+        values = lambda: show.current_values(now)[1]
+        assert values()["ColorAdd_R"] == 100
+        await post(1)
+        await post(2, {"press": {"id": 1, "down": True}}, {"press": {"id": 1, "down": False}})
+        assert not show.programmer and not show.selection and not show.prog_presets
+        assert values()["ColorAdd_B"] == 100 and values()["ColorAdd_R"] == 0 and show.sequences[1].current == 1
+        assert show.preset_color(1) == "#ff0000" and show.presets[4, 20].label == "Farbe 1"
+        on = app.panel._element_state
+        blue, red, other = show.panel.elements
+        assert on(blue) == {"on": True, "color": "#0000ff"} and on(red) == {"on": False, "color": "#ff0000"}
+        assert on(other) == {"off": True}                             # Quelle gibt es nicht
+        await post(3, {"press": {"id": 2, "down": True}})             # und zurück
+        assert values()["ColorAdd_R"] == 100 and on(red)["on"] and not on(blue)["on"]
+        again = Panel.from_dict(json.loads(json.dumps(show.panel.to_json())))
+        assert again == show.panel
+    extra = [{"ref": "4.1", "function": "preset", "source": "4.9"}, {"ref": "", "function": "preset", "source": "4.1"}]
+    button = {**BUTTON, "action": "preset"}
+    panel_client(tmp_path, check, [{**button, "ref": "4.20", "source": "4.2", "extras": extra},
+                                   {**button, "id": 2, "ref": "4.20", "source": "4.1"},
+                                   {**button, "id": 3, "ref": "4.20", "source": "4.8"}])
+
+
+def test_overwriting_as_extra_and_bad_pairs(tmp_path):
+    show = make_show(tmp_path)
+
+    for bad in ({"ref": "4.1", "source": "4.1"}, {"ref": "1.1", "source": "4.1"}, {"ref": "4.1", "source": "x"}):
+        with pytest.raises(ValueError):
+            PanelElement(**{**BUTTON, "extras": [{**bad, "function": "preset"}]})
+    with pytest.raises(ValueError):
+        PanelElement(**{**BUTTON, "action": "preset", "source": "4;1"})
+    assert "source" not in Panel.from_dict({"elements": [BUTTON]}).to_json()["elements"][0]
+    with pytest.raises(Exception, match="4.9"):
+        show.overwrite_preset("4.9", "4.1")
+    show.overwrite_preset("4.1", "4.5")
+    assert show.preset_holds("4.1", "4.5") and show.presets[4, 5].label == ""

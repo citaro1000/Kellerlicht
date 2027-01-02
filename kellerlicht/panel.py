@@ -20,7 +20,7 @@ from .parser import ParseError
 from .qr import qr_rows
 from .remote import from_internet
 from .settings import lan_ip, networks
-from .ui_objects import PANEL_HELP, PANEL_PASSIVE, PANEL_REFS, Panel, PanelElement
+from .ui_objects import PANEL_HELP, PANEL_PASSIVE, PANEL_REFS, Panel, PanelElement, overwrites
 
 if TYPE_CHECKING:
     from .server import App
@@ -77,6 +77,9 @@ class PanelControl:
             return "Alles aus"
         if e.action == "command":
             return e.ref
+        if e.kind == "button" and e.action == "preset":
+            p = show.presets.get(tuple(map(int, e.source.split(".")))) if e.source else None
+            return (p.label if p else "") or f"Preset {e.source}".strip()
         if e.action == "preset":
             p = show.presets.get((4, int(e.ref[2:]))) if e.ref else None
             return (p.label if p else "") or "Farbe"
@@ -99,6 +102,8 @@ class PanelControl:
             return bool(e.ref) and int(e.ref) in show.macros
         if e.action == "group":
             return bool(e.ref) and int(e.ref) in show.groups
+        if e.kind == "button" and e.action == "preset":
+            return overwrites(e.source, e.ref) and tuple(map(int, e.source.split("."))) in show.presets
         if e.action == "preset":
             return bool(e.ref) and (self._pickable(e) or bool(show.preset_colors(int(e.ref[2:]))))
         if e.action == "speed":
@@ -118,7 +123,11 @@ class PanelControl:
         return {"options": [["", "Aus", ""], *cues]}
 
     def _color(self, e: PanelElement) -> str:
-        """Ohne eigene Farbe zeigt ein Element die Appearance seiner festen Cue oder seiner Sequenz."""
+        """Ohne eigene Farbe zeigt ein Element die Appearance seiner festen Cue oder seiner Sequenz.
+        Überschreibt es ein Color-Preset, zeigt es die Farbe, die es hineinschreibt."""
+        if e.kind == "button" and e.action == "preset" and e.source.startswith("4.") and not e.color:
+            colors = self.app.show.preset_colors(int(e.source[2:]))
+            return colors[0] if len(colors) == 1 else ""
         s = self.app.show.sequences.get(int(e.ref)) if e.ref and e.action == "sequence" and not e.color else None
         if s is None:
             return ""
@@ -136,7 +145,9 @@ class PanelControl:
             return {"value": round(show.grandmaster)}
         if e.action == "group":
             return {"value": round(show.groups[int(e.ref)].master)}
-        if e.action == "preset":
+        if e.kind == "button" and e.action == "preset" and not e.feedback:
+            return {"on": show.preset_holds(e.source, e.ref)}
+        if e.kind != "button" and e.action == "preset":
             colors = show.preset_colors(int(e.ref[2:]))
             # Der Punkt im Feld steht nur für eine eindeutige Farbe
             return {"value": colors[0] if len(colors) == 1 else None, "colors": colors, **({} if self._pickable(e) else {"fixed": True})}
@@ -237,6 +248,10 @@ class PanelControl:
         if e.action == "speed":
             self.app.show.speed(int(e.ref)).tap(gap)
             return
+        if e.action == "preset":
+            self.app.show.overwrite_preset(e.source, e.ref)
+            self._run_extras(e)
+            return
         if e.action != "sequence":
             line = {"macro": f"Macro {e.ref}", "command": e.ref, "alloff": "Off"}[e.action]
             entry = await self.app.run_command(line)
@@ -250,7 +265,7 @@ class PanelControl:
             if e.solo:
                 others = {int(b.ref) for b in show.panel.elements
                           if b.kind == "button" and b.action == "sequence" and b.ref}
-            others -= {int(x["ref"]) for x in e.extras}
+            others -= {int(x["ref"]) for x in e.extras if x["function"] != "preset"}
             others |= {int(x["ref"]) for x in e.extras if x["function"] == "off"}
         if e.function in ("temp", "flash", "swap"):
             held[number] = seq, e.function
@@ -267,9 +282,13 @@ class PanelControl:
             await self.app.broadcast({"type": "result", "cmd": f"Bedienseite {self._label(e)}", "ok": True, "msg": msg})
 
     def _run_extras(self, e: PanelElement) -> None:
-        """Weitere Sequenzen, die der Button beim Drücken schaltet. Gelöschte und leere werden übergangen."""
+        """Weitere Sequenzen, die der Button beim Drücken schaltet, und Presets, die er überschreibt. Gelöschte und leere werden übergangen."""
         show = self.app.show
         for x in e.extras:
+            if x["function"] == "preset":
+                if x["ref"] and tuple(map(int, x["source"].split("."))) in show.presets:
+                    show.overwrite_preset(x["source"], x["ref"])
+                continue
             number, fn = int(x["ref"]), x["function"]
             s = show.sequences.get(number)
             if s is None or not s.cues or e.action == "sequence" and x["ref"] == e.ref:
