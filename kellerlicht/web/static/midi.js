@@ -32,12 +32,19 @@
     const [kind, n] = key.split(":");
     return key === SUSTAIN ? "Sustain" : kind === "note" ? noteName(+n) : "Regler " + n;
   };
+  const MAX_ACTIONS = 20;
+  const moreOf = (b) => b.more || [];
   function bindingText(b) {
     if (b.label) return b.label;
+    return actionText(b) + (moreOf(b).length ? " +" + moreOf(b).length : "");
+  }
+  function actionText(b) {
     if (b.kind === "grandmaster") return "Grandmaster";
     if (VALUE_FN[b.function]) return elementText({ kind: b.kind, ref: b.ref });
     // Name nur von der aktuellen Seite: der Executor gilt immer dort
-    if (hasFunction(b.kind)) return `${elementText({ kind: b.kind, ref: b.ref })} ${FN_NAMES[b.function]}`;
+    const s = b.function === "goto" && b.kind === "sequence" ? seqOf(b.ref) : null, cue = s && s.cues.find(c => String(c.number) === b.cue);
+    if (cue && cue.label) return cue.label;       // mehrere Tasten derselben Sequenz heißen wie ihre Cue
+    if (hasFunction(b.kind)) return `${elementText({ kind: b.kind, ref: b.ref })} ${b.function === "goto" ? "Cue " + b.cue : FN_NAMES[b.function]}`;
     return elementText({ kind: b.kind, ref: b.ref });
   }
 
@@ -56,7 +63,7 @@
     node.setAttribute("tabindex", "0");
     node.setAttribute("role", "button");
     node.setAttribute("aria-label", keyName(key) + ": " + (b ? bindingText(b) : "frei"));
-    node.append(svg("title", {}, keyName(key) + ": " + (b ? KIND[b.kind] + " " + bindingText(b) : "frei")));
+    node.append(svg("title", {}, keyName(key) + ": " + (b ? [b].concat(moreOf(b)).map(a => KIND[a.kind] + " " + actionText(a)).join(", dann ") : "frei")));
     node.addEventListener("click", () => select(key));
     node.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(key); const n = picture.querySelector(`[data-key="${key}"]`); if (n) n.focus(); }
@@ -222,19 +229,14 @@
     selected = key; dirty = false; showKey(key); mark(); buildForm();
   }
 
-  function buildForm() {
-    form.textContent = "";
-    if (!selected) {
-      form.append(el("h3", "", "Taste belegen"),
-                  el("p", "shint", view === "lpk" ? "Taste im Bild anklicken oder am Keyboard drücken."
-                    : "Taste oder Regler im Bild anklicken oder am Pult benutzen."));
-      return;
-    }
-    const key = selected, cur = map[key], isReg = isValue(key),
-      start = cur || { kind: "executor", ref: "", function: isReg ? "master" : "go", label: "" };
-    form.append(el("h3", "", view === "lpk" ? `Taste ${keyName(key)}` : keyName(key)));
-    const kind = field(form, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
-    const box = el("div", "mref"); form.append(box);
+  const cuesOf = (kind, ref) => {
+    const x = kind === "executor" ? execOf(ref) : null, s = seqOf(x ? x.sequence : kind === "sequence" ? ref : "");
+    return s ? s.cues.map(c => [String(c.number), `${c.number} ${c.label || ""}`]) : [];
+  };
+  // Felder für eine einzelne Funktion. read() liefert sie für den Server, error() sagt, was noch fehlt.
+  function actionFields(start, isReg) {
+    const node = el("div", "mref"), kind = field(node, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
+    const box = el("div", "mref"); node.append(box);
     let ref = () => "", fn = () => "go", range = () => ({});
     const buildRef = () => {
       box.textContent = ""; fn = () => isReg ? "master" : "go"; range = () => ({});
@@ -265,23 +267,77 @@
         box.append(el("small", "", "Mit Start: Aufziehen schaltet die Sequenz ein, bei 0 geht sie aus."
           + (kind.value === "executor" ? " Es gilt immer die aktuelle Seite." : "")));
       } else if (hasFunction(kind.value)) {
-        const f = field(box, "Beim Drücken", selectInput(ui.exec_functions.map(x => [x, FN_NAMES[x]]), same ? start.function : "go"));
+        const f = field(box, "Beim Drücken", selectInput(ui.exec_functions.concat("goto").map(x => [x, FN_NAMES[x]]), same ? start.function : "go"));
         fn = () => f.value;
-        box.append(el("small", "", "Temp: an, solange gedrückt. Flash: voll, solange gedrückt. Swap: wie Flash, alle anderen dunkel."
+        const cueBox = el("div", "mref"), buildCue = () => {
+          cueBox.textContent = ""; range = () => ({});
+          if (f.value !== "goto") return;
+          const opts = cuesOf(kind.value, s.value), old = same && s.value === start.ref ? start.cue : "";
+          if (old && !opts.some(o => o[0] === old)) opts.push([old, `Cue ${old} (gibt es nicht)`]);
+          if (!opts.length) { cueBox.append(el("p", "shint", "Hier gibt es noch keine Cue.")); return; }
+          const c = field(cueBox, "Cue", selectInput(opts, old || opts[0][0]));
+          range = () => ({ cue: c.value });
+        };
+        box.append(cueBox);
+        [s, f].forEach(i => i.addEventListener("change", buildCue)); buildCue();
+        box.append(el("small", "", "Goto Cue: startet immer diese Cue. Temp: an, solange gedrückt. Flash: voll, solange gedrückt. Swap: wie Flash, alle anderen dunkel."
           + (kind.value === "executor" ? " Es gilt immer die aktuelle Seite." : "")));
       }
     };
     kind.addEventListener("change", buildRef); buildRef();
+    return {
+      node,
+      error: () => ref() || kind.value === "grandmaster" ? "" : kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen.",
+      read: () => Object.assign({ kind: kind.value, ref: ref(), function: fn() }, range()),
+    };
+  }
+
+  function buildForm() {
+    form.textContent = "";
+    if (!selected) {
+      form.append(el("h3", "", "Taste belegen"),
+                  el("p", "shint", view === "lpk" ? "Taste im Bild anklicken oder am Keyboard drücken."
+                    : "Taste oder Regler im Bild anklicken oder am Pult benutzen."));
+      return;
+    }
+    const key = selected, cur = map[key], isReg = isValue(key),
+      start = cur || { kind: "executor", ref: "", function: isReg ? "master" : "go", label: "" };
+    form.append(el("h3", "", view === "lpk" ? `Taste ${keyName(key)}` : keyName(key)));
+    const steps = el("div", "msteps"); form.append(steps);
+    let actions = [start].concat(moreOf(start)).map(x => actionFields(x, isReg));
+    const number = () => {
+      steps.textContent = "";
+      actions.forEach((a, i) => {
+        if (actions.length > 1) {
+          const top = el("div", "mstep"), x = el("button", "", "Entfernen");
+          x.setAttribute("aria-label", `${i + 1}. Funktion entfernen`);
+          x.addEventListener("click", () => { actions = actions.filter(o => o !== a); dirty = true; number(); });
+          top.append(el("b", "", `${i + 1}. Funktion`), x); steps.append(top);
+        }
+        steps.append(a.node);
+      });
+      more.disabled = actions.length >= MAX_ACTIONS;
+    };
+    const more = el("button", "madd", "+ Weitere Funktion");
+    more.title = isReg ? "Der Regler steuert dann mehrere Dinge zugleich" : "Die Taste löst dann alles der Reihe nach aus";
+    more.addEventListener("click", () => {
+      actions.push(actionFields({ kind: isReg ? "executor" : "command", ref: "", function: isReg ? "master" : "go" }, isReg));
+      dirty = true; number();
+      actions[actions.length - 1].node.querySelector("select").focus();
+    });
+    number(); form.append(more);
     const label = field(form, "Beschriftung (leer = automatisch)", textInput(start.label));
     form.oninput = () => { dirty = true; };
 
     const msg = el("div", "smsg err"); msg.setAttribute("role", "status");
     const bar = el("div", "row"), ok = el("button", "go", "Zuweisen");
     ok.addEventListener("click", async () => {
-      if (!ref() && kind.value !== "grandmaster") { msg.textContent = kind.value === "command" ? "Bitte einen Befehl eingeben." : "Bitte ein Objekt wählen."; return; }
+      const missing = actions.map(a => a.error()), bad = missing.findIndex(t => t);
+      if (bad >= 0) { msg.textContent = (actions.length > 1 ? `${bad + 1}. Funktion: ` : "") + missing[bad]; return; }
+      const all = actions.map(a => a.read());
       ok.disabled = true;
       try {
-        const j = await api("PUT", "/api/midi/map/" + key, Object.assign({ kind: kind.value, ref: ref(), function: fn(), label: label.value.trim() }, range()));
+        const j = await api("PUT", "/api/midi/map/" + key, Object.assign(all[0], { label: label.value.trim(), more: all.slice(1) }));
         if (!j.ok) { msg.textContent = j.msg || "Speichern fehlgeschlagen"; return; }
         dirty = false; if (selected === key) buildForm();
       } catch (e) { msg.textContent = "Keine Verbindung zu KellerLicht"; }
@@ -324,7 +380,7 @@
     keys.forEach(key => {
       const b = map[key], row = el("button", "mrow");
       const dot = el("i"); dot.style.background = COLOR[b.kind];
-      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", b.kind === "speed" ? `Tempo · ${b.low} bis ${b.high} BPM` : VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
+      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", moreOf(b).length ? `${moreOf(b).length + 1} Funktionen` : b.kind === "speed" ? `Tempo · ${b.low} bis ${b.high} BPM` : VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
       row.addEventListener("click", () => select(key));
       list.append(row);
     });

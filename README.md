@@ -253,8 +253,9 @@ die Größe ändern, rechts belegen. Jede Änderung ist sofort gespeichert und a
   **Rückmeldung:** Die Taste kann auch mit einer anderen Sequenz oder nur bei einer bestimmten Cue leuchten, zum Beispiel
   eine Makro-Taste. Das gilt auch, wenn die Sequenz von woanders gestartet wurde.
   **Startet Cue:** Hat die Sequenz mehrere Cues, kann ein Button mit Toggle oder Go+ genau eine davon starten.
+  *Goto Cue* springt bei jedem Tippen zu der gewählten Cue.
   **Schaltet zusätzlich:** Der Button kann beim Drücken weitere Sequenzen aus- oder einschalten, weiterschalten (Go+) oder
-  umschalten (Toggle). Bei einer Toggle-Taste passiert das nur beim Einschalten.
+  umschalten (Toggle) oder auf eine bestimmte Cue setzen (Goto Cue). Bei einer Toggle-Taste passiert das nur beim Einschalten.
 - **Fader:** Helligkeit einer Sequenz, Groupmaster einer Gruppe, Gesamthelligkeit (Grand Master) oder Tempo (Speed Master). Bei Sequenzen startet
   Hochziehen die Sequenz, ganz unten schaltet sie aus (abschaltbar). Ein Groupmaster begrenzt die Helligkeit aller Geräte der
   Gruppe, egal welche Sequenz läuft. In der Kommandozeile: `FaderMaster Group 1 At 50`.
@@ -295,8 +296,10 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
 
 **MIDI** oben rechts zeigt ein Bild des LPK25. Taste im Bild anklicken oder am Keyboard drücken, Funktion wählen, **Zuweisen**.
 
-- **Funktionen:** Executor oder Sequenz (jeweils Go+, Flash, Temp, Toggle …), Makro, Gruppe, Preset oder ein eigener Befehl.
+- **Funktionen:** Executor oder Sequenz (jeweils Go+, Goto Cue, Flash, Temp, Toggle …), Makro, Gruppe, Preset oder ein eigener Befehl.
   Flash, Swap und Temp wirken, solange die Taste gedrückt ist. Executor gelten immer für die aktuelle Seite.
+- **Mehrere Funktionen:** *+ Weitere Funktion* hängt bis zu 20 Funktionen an dieselbe Taste, sie laufen der Reihe nach
+  (z. B. Gruppe, dann Preset). Auch ein Fader oder Poti kann so mehreres zugleich regeln. Die Farbe richtet sich nach der ersten.
 - **Oktaven:** Belegt wird die Note. Mit OCTAVE −/+ am Keyboard erreicht man deshalb weitere, eigene Belegungen.
   Das Bild folgt der zuletzt gedrückten Taste.
 - **Knöpfe:** SUSTAIN lässt sich belegen (Controller 64). ARP, TAP TEMPO, PROGRAM und OCTAVE steuern nur das Keyboard

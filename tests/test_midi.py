@@ -204,3 +204,53 @@ def test_api(tmp_path):
         await client.put("/api/midi", json={"enabled": False, "device": "auto"})
         assert app.midi.message()["midi"] is None
     run(tmp_path, check)
+
+
+def test_several_functions_on_one_key(tmp_path):
+    async def check(app, client, key):
+        show = app.show
+        r = await client.put("/api/midi/map/note:60", json={"kind": "sequence", "ref": "1", "function": "flash", "more": [
+            {"kind": "executor", "ref": "209"},                 # leer: hält die übrigen nicht auf
+            {"kind": "sequence", "ref": "2", "function": "temp"}, {"kind": "command", "ref": "Fixture 1 At 30"}]})
+        assert r.status == 200
+        show.save()
+        assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == show.midi_map
+        await key(("note", 60), True)
+        assert show.sequences[1].flash and show.sequences[2].current == 1 and show.programmer[1]["Dimmer"] == 30
+        del show.midi_map["note:60"]                            # Loslassen gilt trotzdem beiden Sequenzen
+        await key(("note", 60), False)
+        assert not show.sequences[1].flash and show.sequences[2].current is None and not app.midi.held
+        one = {"kind": "macro", "ref": "3"}
+        for more in ([{"kind": "macro"}], [{"kind": "grandmaster"}], [{**one, "more": [one]}], [one] * 20, "x", ["x"]):
+            assert (await client.put("/api/midi/map/note:60", json={**one, "more": more})).status == 400, more
+        await client.put("/api/midi/map/note:60", json=one)     # ohne weitere Funktion gespeichert wie bisher
+        assert show.to_json()["midi"]["note:60"] == {"kind": "macro", "ref": "3", "function": "go", "label": ""}
+    run(tmp_path, check)
+
+
+def test_goto_cue(tmp_path):
+    async def check(app, client, key):
+        show = app.show
+        for n in ("2", "2.5"):
+            show.execute("Fixture 1 At Full")
+            show.execute(f"Store Sequence 1 Cue {n}")
+        goto = {"kind": "sequence", "ref": "1", "function": "goto"}
+        for bad in ({}, {"cue": "x"}, {"cue": "1;2"}):
+            assert (await client.put("/api/midi/map/note:60", json={**goto, **bad})).status == 400
+        assert (await client.put("/api/midi/map/fade/f1", json={**goto, "cue": "2"})).status == 400      # nicht auf Fader
+        r = await client.put("/api/midi/map/note:60", json={**goto, "cue": "2.5", "more": [
+            {"kind": "sequence", "ref": "2", "function": "goto", "cue": "9"},                            # gibt es nicht
+            {"kind": "executor", "ref": "201", "function": "goto", "cue": "2"}]})
+        assert r.status == 200
+        for _ in range(2):                          # immer dieselbe Cue, Loslassen ändert nichts
+            await key(("note", 60), True)
+            await key(("note", 60), False)
+            assert show.sequences[1].current == 2 and show.sequences[2].current is None
+        saved = show.to_json()["midi"]["note:60"]
+        assert saved["cue"] == "2.5" and saved["more"][1]["cue"] == "2"
+        show.save()
+        assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == show.midi_map
+        show.midi_map["push/b1"] = MidiBinding("sequence", "1", "goto", cue="2.5")
+        show.midi_map["push/b2"] = MidiBinding("sequence", "1", "goto", cue="2")
+        assert (app.midi._lamp("push/b1"), app.midi._lamp("push/b2")) == (6, 20)     # hell nur bei der eigenen Cue
+    run(tmp_path, check)

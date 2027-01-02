@@ -339,7 +339,7 @@ class MidiControl:
     def __init__(self, app: "App"):
         self.app = app
         self.inputs: dict[Spec, MidiInput] = {}
-        self.held: dict[str, tuple[int, str] | None] = {}   # gedrückte Taste -> Sequenz und Funktion
+        self.held: dict[str, list[tuple[int, str]] | None] = {}   # gedrückte Taste -> Sequenzen und Funktionen
         self.held_by: dict[str, Spec | None] = {}           # gedrückte Taste -> Gerät, von dem sie kam
         self.values: dict[str, int] = {}                    # letzte Stellung der Fader und Potis, 0–127
         self.heard: dict[str, tuple[Spec | None, int]] = {}       # Pult -> Anschluss und Kanal der letzten Nachricht
@@ -471,26 +471,45 @@ class MidiControl:
             self.held_by[key] = spec
         else:
             self._released.add(key)
-        action = None if down else self.held.pop(key)
+        held = [] if down else self.held.pop(key) or []
         await self.app.broadcast({"type": "midi_key", "key": key, "down": down})
-        show = self.app.show
-        binding = show.midi_map.get(key)
-        if down and binding and binding.kind in COMMANDS:
-            await self.app.run_command(COMMANDS[binding.kind].format(binding.ref))
+        binding = self.app.show.midi_map.get(key)
+        if down and binding:
+            for b in binding.actions:       # der Reihe nach, ein Fehler hält die übrigen nicht auf
+                if b.kind in COMMANDS:
+                    await self.app.run_command(COMMANDS[b.kind].format(b.ref))
+                    continue
+                try:
+                    seq_no = self._sequence(b)
+                except ParseError as e:
+                    await self._result(key, str(e), False)
+                    continue
+                if b.function == "goto":
+                    await self._press(key, seq_no, "goto", True, float(b.cue))
+                    continue
+                # Sequenz merken: Loslassen gilt ihr auch nach einem Seitenwechsel oder neuer Belegung
+                held.append((seq_no, b.function))
+                await self._press(key, seq_no, b.function, True)
+            self.held[key] = held
+        elif not down:
+            for action in held:
+                await self._press(key, *action, False)
+        await self.app.broadcast({"type": "state", "state": self.app.show.state()})
+
+    async def _press(self, key: str, seq_no: int, function: str, down: bool, cue: float | None = None) -> None:
+        if seq_no not in self.app.show.sequences:
             return
         try:
-            if down and binding:
-                # Sequenz merken: Loslassen gilt ihr auch nach einem Seitenwechsel oder neuer Belegung
-                action = self._sequence(binding), binding.function
-                self.held[key] = action
-            if not action or action[0] not in show.sequences:
-                return
-            msg, ok = show.press_sequence(*action, down), True
+            show = self.app.show
+            msg = show.press_sequence(seq_no, function, down) if cue is None else show.press_cue(seq_no, function, cue)
+            ok = True
         except ParseError as e:
             msg, ok = str(e), False
         if msg:
-            await self.app.broadcast({"type": "result", "cmd": f"MIDI {key}", "ok": ok, "msg": msg})
-        await self.app.broadcast({"type": "state", "state": show.state()})
+            await self._result(key, msg, ok)
+
+    async def _result(self, key: str, msg: str, ok: bool) -> None:
+        await self.app.broadcast({"type": "result", "cmd": f"MIDI {key}", "ok": ok, "msg": msg})
 
     def _sequence(self, binding: MidiBinding) -> int:
         show, number = self.app.show, int(binding.ref)
@@ -501,10 +520,12 @@ class MidiControl:
 
     async def _turned(self, key: str, value: int) -> None:
         await self.app.broadcast({"type": "midi_value", "key": key, "value": value})
+        binding = self.app.show.midi_map.get(key)
+        for b in binding.actions if binding else []:
+            self._set_value(b, value)
+
+    def _set_value(self, binding: MidiBinding, value: int) -> None:
         show, percent = self.app.show, round(value / 127 * 100, 1)
-        binding = show.midi_map.get(key)
-        if not binding:
-            return
         if binding.kind == "grandmaster":
             show.grandmaster = percent
         elif binding.kind == "group":
@@ -573,7 +594,8 @@ class MidiControl:
 
     # ------------------------------------------------------------ LEDs
     def _lamp(self, key: str) -> int:
-        """Aus = nicht belegt, dunkel = belegt, hell = läuft, ist ausgewählt oder wird gedrückt."""
+        """Aus = nicht belegt, dunkel = belegt, hell = läuft, ist ausgewählt oder wird gedrückt.
+        Bei mehreren Funktionen zählt die erste."""
         show = self.app.show
         b = show.midi_map.get(key)
         if not b:
@@ -584,7 +606,8 @@ class MidiControl:
                 s = show.sequences[self._sequence(b)]
             except ParseError:
                 return midicraft.LED_OFF
-            on = on or s.flash or show.shown_cue(s) is not None
+            shown = show.shown_cue(s)
+            on = on or s.flash or (shown == float(b.cue) if b.cue else shown is not None)
         elif b.kind == "group" and int(b.ref) in show.groups:
             fixtures = set(show.groups[int(b.ref)].fixtures)
             on = on or bool(fixtures) and fixtures <= set(show.selection)

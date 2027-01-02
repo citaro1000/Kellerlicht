@@ -34,6 +34,9 @@ header #midibtn.ok { color:var(--ok); }
 .mform h3, .mlist h3 { margin:0; font-size:15px; }
 .mform .shint, .mlist .shint { margin:0; }
 .mref { display:flex; flex-direction:column; gap:10px; }
+.msteps { display:flex; flex-direction:column; gap:10px; }
+.mstep { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line2); padding-top:8px; }
+.madd { align-self:flex-start; }
 .mref small { color:var(--dim); }
 .mlist { gap:3px; }
 .mrow { display:grid; grid-template-columns:10px 56px 1fr auto; gap:8px; align-items:center; text-align:left; }
