@@ -396,11 +396,13 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
   leuchtet, solange ihre Variablen gelten und die Cue nicht „Off“ oder „Aus“ heißt.
 * Liegt im Dimmerkanal über dem Dimmer noch etwas anderes, z. B. Strobe, zeigt KellerLicht 0 bis 100 % des
   Dimmers, nicht den Wert des ganzen Kanals. Den Strobe darüber erreichen nur übernommene Werte, kein Regler.
-* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Store MAtricks`, eigene Zeiten einzelner Werte
-  und die genaue Form der Beschleunigungskurven. Rezepte kommen mit den
-  Werten vom Zeitpunkt des Exports und ändern sich nur, wenn ein Befehl der Show ihr Preset mit `Copy Preset` ersetzt
-  oder ihre Gruppe mit `Store Group` neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders aus als in grandMA3.
-  Relative Werte wirken in den Sequenzen, stehen aber nicht im Preset-Pool.
+* Bewegungen wie Kreis oder Acht laufen mit ihrer Kurve, sofern deren Griffe in grandMA3 auf `Free` stehen. Andere
+  Kurven laufen weich oder gerade. Spiegeln (`Mirror` mit `Invert` in Flügeln, Blöcken oder Gruppen) dreht Pan oder Tilt
+  auch dann um, wenn KellerLicht ein Rezept selbst berechnet, z. B. nachdem eine Taste die Gruppe neu gespeichert hat.
+* **Nicht übernommen** werden Lua-Plugins, Befehle wie `Store MAtricks` und eigene Zeiten einzelner Werte.
+  Rezepte kommen mit den Werten vom Zeitpunkt des Exports und ändern sich nur, wenn ein Befehl der Show ihr Preset mit
+  `Copy Preset` ersetzt oder ihre Gruppe mit `Store Group` neu speichert. Zufallsverteilungen (Shuffle) fallen dann anders
+  aus als in grandMA3.
   Nach dem Übertragen steht im Show-Fenster, was fehlt.
 * **Laden:** Die Übertragung legt die Show nur ab. In der Oberfläche erscheint dann oben *Jetzt laden*.
 * **Erneut übertragen:** Gleicher Showname ersetzt Patch, Gruppen, Presets, Sequenzen und Verteilungen durch den Stand aus
@@ -423,8 +425,7 @@ Ohne Plugin: Patch als MVR und Data Pool als XML in grandMA3 exportieren und bei
   Universal-Presets wirken auf alle passenden Fixtures, `ColorRGB_*` wird auf `ColorAdd_*` abgebildet.
   Mehrstufige Phaser werden zu Step-Phasern, verteilt nach den MAtricks des Rezepts; diese
   lassen sich danach auch mit `MAtricks 5` laden. Werte in Grad (Pan/Tilt) brauchen den vorher importierten Patch.
-  Noch nicht übernommen: Befehle, die KellerLicht nicht kennt, und Beschleunigungskurven der Steps. Der Import meldet,
-  was er weggelassen hat.
+  Noch nicht übernommen: Befehle, die KellerLicht nicht kennt. Der Import meldet, was er weggelassen hat.
 * Die `.show`-Datei von grandMA3 ist ein undokumentiertes Binärformat und wird nicht direkt gelesen.
 
 ## USB-DMX-Interface mit FTDI-Chip (experimentell)

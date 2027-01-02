@@ -6,6 +6,7 @@ Begriffe wie bei grandMA3 (nur X-Achse):
 * Wings n   – die Auswahl wird in n Flügel geteilt, jeder zweite gespiegelt
 * Shuffle   – Positionen werden (reproduzierbar) gemischt
 * Phase a Thru b – Phasenverteilung in Grad über die Positionen
+* Spiegeln  – Pan und/oder Tilt laufen z. B. im zweiten Flügel andersherum (nur aus grandMA3 übernommen)
 """
 from __future__ import annotations
 
@@ -32,13 +33,47 @@ class MAtrick:
     y_shuffle: Optional[int] = None
     y_phase_from: Optional[float] = None
     y_phase_to: Optional[float] = None
+    mirror: Optional[str] = None       # gespiegelte Attribute, z. B. "Pan" oder "Pan Tilt"
+    # Was gespiegelt ist: x = alles, b/g/w = jeder zweite Block, jede zweite Gruppe, jeder zweite Flügel
+    invert: Optional[str] = None
+    y_invert: Optional[str] = None
 
     def to_dict(self) -> dict:
-        """Zum Speichern: Felder der y-Achse nur, wenn belegt, sonst gälten ältere Shows als geändert."""
-        return {k: v for k, v in asdict(self).items() if v is not None or not (k in "xy" or k.startswith("y_"))}
+        """Zum Speichern: neuere Felder nur, wenn belegt, sonst gälten ältere Shows als geändert."""
+        return {k: v for k, v in asdict(self).items()
+                if v is not None or not (k in ("x", "y", "mirror", "invert") or k.startswith("y_"))}
 
     def _axis_y(self) -> "MAtrick":
-        return MAtrick(self.y_block, self.y_group, self.y_wings, self.y_shuffle, self.y_phase_from, self.y_phase_to)
+        return MAtrick(self.y_block, self.y_group, self.y_wings, self.y_shuffle, self.y_phase_from, self.y_phase_to,
+                       invert=self.y_invert)
+
+    def signs(self, grid: list) -> list[int]:
+        """Richtung der gespiegelten Attribute je Platz im Raster: 1 normal, -1 gespiegelt, 0 bleibt in der Mitte."""
+        out = [1] * len(grid)
+        if not self.mirror or not grid:
+            return out
+        for axis, cells in ((self, [c[0] for c in grid]), (self._axis_y(), [c[1] for c in grid])):
+            low = min(cells)
+            signs = axis._axis_signs(max(cells) - low + 1)
+            out = [s * signs[c - low] for s, c in zip(out, cells)]
+        return out
+
+    def _axis_signs(self, count: int) -> list[int]:
+        inverted = self.invert or ""
+        out = []
+        n = -(-count // max(self.block or 1, 1))
+        per_wing = -(-n // max(self.wings or 1, 1))
+        for i in range(count):
+            p = i // max(self.block or 1, 1)
+            wing, k = divmod(p, per_wing)
+            inner = min((wing + 1) * per_wing, n) - 1 - p if wing % 2 else k
+            flips = ("x" in inverted) + ("w" in inverted and wing % 2)
+            flips += bool("b" in inverted and self.block and p % 2)
+            flips += bool("g" in inverted and self.group and inner // self.group % 2)
+            # Bei ungerader Anzahl gehört das mittlere Gerät zu beiden Flügeln und schwenkt nicht
+            middle = "w" in inverted and self.wings == 2 and n % 2 and p == n // 2
+            out.append(0 if middle else -1 if flips % 2 else 1)
+        return out
 
     def spread(self, grid: list) -> list[Optional[float]]:
         """Phasenversatz je Platz im Raster [(x, y), …]. None = gehört nicht zur Unterauswahl."""
@@ -70,6 +105,8 @@ class MAtrick:
             parts.append("Shuffle")
         if self.phase_from is not None or self.phase_to is not None:
             parts.append(f"Phase {self.phase_from or 0:g}–{self.phase_to or 0:g}°")
+        if self.mirror:
+            parts.append(f"{self.mirror} gespiegelt")
         return ", ".join(parts) or "aus"
 
     def positions(self, count: int) -> tuple[list[int], int]:
@@ -128,6 +165,17 @@ def from_ma_xml(attrs: dict[str, str], name: str = "") -> MAtrick:
         v = parse_ma_value(attrs.get(key))
         return int(v) if v is not None else None
 
+    def inverted(axis: str) -> Optional[str]:
+        on = {short for key, short in (("", "x"), ("B", "b"), ("G", "g"), ("W", "w"))
+              if attrs.get(f"{axis}inv{key}") == "Yes"}
+        if attrs.get(f"Invert{axis}") == "Yes":         # kehrt das Ergebnis der ganzen Achse um
+            on ^= {"x"}
+        return "".join(sorted(on)) or None
+
+    # Ohne "Mirror" wirken die Schalter zum Umkehren nicht. Der Stil steht nur in der Datei, wenn er nicht Pan ist
+    mirror = attrs.get("PhaserTransform") == "Mirror"
+    style = (attrs.get("InvertStyle") or "Pan").lower()
+    attributes = [a for a in ("Pan", "Tilt") if a.lower() in style or style == "all"]
     shuffle, y_shuffle = parse_ma_value(attrs.get("XShuffle")), parse_ma_value(attrs.get("YShuffle"))
     return MAtrick(block=num("XBlock"), group=num("XGroup"), wings=num("XWings"),
                    shuffle=int(shuffle) if shuffle else None,
@@ -136,4 +184,6 @@ def from_ma_xml(attrs: dict[str, str], name: str = "") -> MAtrick:
                    x=num("X"), y=num("Y"), y_block=num("YBlock"), y_group=num("YGroup"), y_wings=num("YWings"),
                    y_shuffle=int(y_shuffle) if y_shuffle else None,
                    y_phase_from=parse_ma_value(attrs.get("PhaseFromY")),
-                   y_phase_to=parse_ma_value(attrs.get("PhaseToY")))
+                   y_phase_to=parse_ma_value(attrs.get("PhaseToY")),
+                   mirror=" ".join(attributes) or None if mirror else None,
+                   invert=inverted("X") if mirror else None, y_invert=inverted("Y") if mirror else None)

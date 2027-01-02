@@ -64,10 +64,14 @@ class Phaser:
     smooth: bool = False       # Übergänge weich statt gerade
     refs: list[str] = field(default_factory=list)       # je Step das Preset ("4.1"), aus dem sein Wert stammt
     speed_master: int = 0      # eigener Speed Master, 0 = der der Sequenz. `speed` multipliziert sich mit ihm
+    # Kurve wie mit freien Griffen in MA3: Abstand des Griffs vom Wert des Steps in %, auf dem Weg aus dem Step heraus
+    # und in ihn hinein. So läuft z. B. Pan beim Kreis, obwohl alle Steps denselben Wert haben. None = ohne eigenen Griff.
+    leaving: list[Optional[float]] = field(default_factory=list)
+    arriving: list[Optional[float]] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        for key in ("relative", "widths", "transitions", "beats", "smooth", "refs", "speed_master"):
+        for key in ("relative", "widths", "transitions", "beats", "smooth", "refs", "speed_master", "leaving", "arriving"):
             if not d[key]:         # sonst gälten ältere gespeicherte Shows nach dem Update als geändert
                 del d[key]
         return d
@@ -109,12 +113,27 @@ class Phaser:
         gone = pos - starts[i]
         if gone >= length:
             return cur
-        prev = self.steps[i - 1 if i else len(starts) - 1]
+        before = i - 1 if i else len(starts) - 1
+        prev = self.steps[before]
         prev = prev if prev is not None else base
         k = gone / length
+        if self.leaving and self.arriving and (self.leaving[before] is not None or self.arriving[i] is not None):
+            third = 0.0 if self.smooth else (cur - prev) / 3
+            a = prev + (third if self.leaving[before] is None else self.leaving[before])
+            b = cur + (-third if self.arriving[i] is None else self.arriving[i])
+            m = 1 - k                                   # kubische Bézierkurve
+            return m ** 3 * prev + 3 * m * m * k * a + 3 * m * k * k * b + k ** 3 * cur
         if self.smooth:
             k = 0.5 - 0.5 * math.cos(math.pi * k)
         return prev + (cur - prev) * k
+
+    def mirrored(self, sign: int) -> "Phaser":
+        """Dieselbe Bewegung andersherum (-1) oder still in der Mitte (0)."""
+        turn = lambda v: None if v is None else v * sign
+        value = turn if self.relative else lambda v: _mirror(v, sign)
+        return replace(self, low=value(self.low), high=value(self.high), steps=[value(v) for v in self.steps],
+                       refs=[],              # das Preset im Step kennt die Spiegelung nicht
+                       leaving=[turn(v) for v in self.leaving], arriving=[turn(v) for v in self.arriving])
 
     def _step_value(self, x: float) -> float:
         n = len(self.steps)
@@ -224,6 +243,21 @@ class PresetLink:
     fixtures: list[int]
     attributes: list[str] = field(default_factory=list)
     phases: list[float] = field(default_factory=list)   # Versatz je Fixture, falls das Preset ein Phaser ist
+    mirror: str = ""                                    # gespiegelte Attribute, siehe MAtrick
+    signs: list[int] = field(default_factory=list)      # dazu je Fixture 1, -1 oder 0
+
+    def to_dict(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if k not in ("mirror", "signs") or v}
+
+    def keep(self, wanted: Callable[[int], bool]) -> None:
+        """Nur diese Fixtures folgen dem Preset weiter."""
+        at = [i for i, fid in enumerate(self.fixtures) if wanted(fid)]
+        self.phases = [self.phases[i] for i in at] if self.phases else []
+        self.signs = [self.signs[i] for i in at] if self.signs else []
+        self.fixtures = [self.fixtures[i] for i in at]
+
+    def sign(self, fid: int, attr: str) -> int:
+        return dict(zip(self.fixtures, self.signs)).get(fid, 1) if self.signs and mirrors(self.mirror, attr) else 1
 
 
 # Befehle, die an der gespeicherten Show nichts ändern
@@ -280,6 +314,12 @@ class Preset:
     label: str = ""
     universal: bool = False   # wie MA "Universal"/"Global": gilt auch für Fixtures ohne eigene Werte
     phasers: list[Phaser] = field(default_factory=list)   # gehen für ihre Fixtures und Attribute vor `values`
+    relative: list[Phaser] = field(default_factory=list)  # Bewegungen um den Wert herum, ersetzen keine festen Werte
+
+    def mirrored(self, names: str) -> str:
+        """Welche der Attribute sich spiegeln lassen: Bewegt sich im Preset etwas, dann wie in MA nur, was sich bewegt."""
+        moving = [x.attribute for x in self.phasers + self.relative if len(x.steps) != 1]
+        return " ".join(n for n in names.split() if not moving or any(mirrors(n, a) for a in moving))
 
     def values_for(self, show: "Show", fid: int) -> dict[str, float]:
         if fid in self.values:
@@ -562,7 +602,7 @@ class Show:
         if not have:
             self._places = {}
         if group is not None:
-            if group.grid:
+            if group.grid or len(group.fixtures) == 1:     # ein einzelnes Gerät liegt bei MA auf dem ersten Platz
                 self._places.update(group.places())
             self.selection = self.selection + [f for f in group.fixtures if f in self.patch and f not in have]
         return f"Auswahl: {_fmt_ids(self.selection)}"
@@ -653,7 +693,8 @@ class Show:
         old = self.groups.get(number)
         label = cmd.params.get("label", old.label if old else name)
         grid = [list(self._places[f]) for f in self.selection if f in self._places]
-        self.groups[number] = Group(number, list(self.selection), label, grid if len(grid) == len(self.selection) else [],
+        placed = len(grid) == len(self.selection) and any(map(any, grid))      # alle auf dem ersten Platz: kein Raster
+        self.groups[number] = Group(number, list(self.selection), label, grid if placed else [],
                                     old.master if old else 100.0)
         self._refresh_group(number, old.fixtures if old else [])
         return f"Gruppe {number} gespeichert ({_fmt_ids(self.selection)})"
@@ -693,26 +734,27 @@ class Show:
             raise ParseError(f"Preset {cmd.preset[0]}.{cmd.preset[1]} gibt es nicht")
         moving = {(fid, x.attribute) for x in p.phasers for fid in x.fixtures}
         touched: set[tuple[int, str]] = set()
+        link = PresetLink("", self.selection, mirror=p.mirrored(self.matricks.mirror or ""),
+                          signs=self.matricks.signs([(i, 0) for i in range(len(self.selection))]))
         for fid in self.selection:
-            vals = {a: v for a, v in p.values_for(self, fid).items() if v is not None and (fid, a) not in moving}
+            vals = {a: _mirror(v, link.sign(fid, a)) for a, v in p.values_for(self, fid).items()
+                    if v is not None and (fid, a) not in moving}
             if vals:
                 self.programmer.setdefault(fid, {}).update(vals)
                 touched |= {(fid, a) for a in vals}
         spread = dict.fromkeys(self.selection, 0.0)
         if not self.matricks.is_default():
             spread = dict(zip(self.selection, self.matricks.phases(len(self.selection), 0.0, 360.0)))
-        fresh = []
-        for x in p.phasers:
-            own = {fid: x.offset(i) * 360.0 for i, fid in enumerate(x.fixtures)}
-            fids = [f for f in self.selection if f in own]
-            if fids:
-                fresh.append(replace(deepcopy(x), fixtures=fids, phases=[own[f] + spread[f] for f in fids]))
-                touched |= {(f, x.attribute) for f in fids}
+        link.phases = [spread[f] for f in self.selection]
+        fresh = _linked_phasers(link, p.phasers)
+        touched |= {(f, x.attribute) for x in fresh for f in x.fixtures}
+        shifted = _linked_phasers(link, p.relative)
         # was das Preset setzt, ersetzt feste Werte und Phaser, die vorher im Programmer standen
         for fid, attr in touched & moving:
             self.programmer.get(fid, {}).pop(attr, None)
         self.prog_phasers = _without(self.prog_phasers, lambda fid, attr: (fid, attr) in touched) + fresh
-        hit = {fid for fid, _ in touched}
+        self.prog_phasers = _replace_relative(self.prog_phasers, shifted)
+        hit = {fid for fid, _ in touched} | {f for x in shifted for f in x.fixtures}
         applied = [f for f in self.selection if f in hit]
         for fid in applied:
             self.prog_presets.setdefault(fid, {})[p.ptype] = f"{p.ptype}.{p.number}"
@@ -734,6 +776,7 @@ class Show:
             for fid, attrs in old.values.items():
                 new.values[fid] = {**attrs, **new.values.get(fid, {})}
             new.phasers = _without(old.phasers, lambda fid, attr: (fid, attr) in covered) + new.phasers
+            new.relative = _replace_relative(old.relative, new.relative)
             new.universal = new.universal or old.universal
             new.label = old.label
         self.presets[target] = new
@@ -757,7 +800,8 @@ class Show:
     def preset_holds(self, source: str, target: str) -> bool:
         """Steht in Preset „target“ gerade der Inhalt von „source“?"""
         a, b = (self.presets.get(tuple(map(int, ref.split(".")))) for ref in (source, target))
-        return bool(a and b) and (a.values, a.phasers, a.universal) == (b.values, b.phasers, b.universal)
+        return bool(a and b) and ((a.values, a.phasers, a.relative, a.universal)
+                                  == (b.values, b.phasers, b.relative, b.universal))
 
     def _refresh_preset(self, key: tuple[int, int], depth: int = 0) -> int:
         """Überträgt den neuen Inhalt eines Presets auf alles, was damit verknüpft ist."""
@@ -799,9 +843,7 @@ class Show:
     def _link_programmer(self, cue: Cue) -> None:
         """Neu gespeicherte Werte aus einem Preset folgen ihm künftig, überschriebene nicht mehr dem alten."""
         for link in cue.links:
-            keep = [i for i, f in enumerate(link.fixtures) if not set(link.attributes) & self.programmer.get(f, {}).keys()]
-            link.phases = [link.phases[i] for i in keep] if link.phases else []
-            link.fixtures = [link.fixtures[i] for i in keep]
+            link.keep(lambda f: not set(link.attributes) & self.programmer.get(f, {}).keys())
         cue.links = [x for x in cue.links if x.fixtures]
         for ref in sorted({r for refs in self.prog_presets.values() for r in refs.values()}):
             p = self.presets.get(tuple(map(int, ref.split("."))))
@@ -978,27 +1020,32 @@ class Show:
                            and (p := self.presets.get(tuple(map(int, r.preset.split("."))))) is not None]
                 if not recipes:
                     continue
-                presets, drop = {r.preset for r, _ in recipes}, set()
+                presets, drop, shifted = {r.preset for r, _ in recipes}, set(), set()
                 for r, p in recipes:
                     cache = contents.setdefault(r.preset, {})
                     link = PresetLink(r.preset, old)
                     drop |= {(fid, a) for fid in old for a in self._cached_content(link, p, fid, cache)
                              if self._passes(r, fid, a, cache)}
+                    shifted |= {(fid, x.attribute) for x in p.relative for fid in old
+                                if self._passes(r, fid, x.attribute, cache)}
                 for link in cue.links:
                     if link.preset in presets:
                         drop |= {(f, a) for f in link.fixtures if f in gone for a in link.attributes}
-                        keep = [i for i, f in enumerate(link.fixtures) if f not in gone]
-                        link.phases = [link.phases[i] for i in keep] if link.phases else []
-                        link.fixtures = [link.fixtures[i] for i in keep]
+                        link.keep(lambda f: f not in gone)
                 for fid, attr in drop:
                     cue.values.get(fid, {}).pop(attr, None)
                 cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in drop)
+                cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in shifted, relative=True)
                 fresh: list[PresetLink] = []
                 for r, p in recipes:                    # spätere Rezepte gewinnen
-                    phases = MAtrick(**r.matricks).spread(list(places.values()))
-                    link = PresetLink(r.preset, [f for f, x in zip(places, phases) if x is not None],
-                                      phases=[x for x in phases if x is not None])
+                    matrick, grid = MAtrick(**r.matricks), list(places.values())
+                    used = [(f, x, s) for f, x, s in zip(places, matrick.spread(grid), matrick.signs(grid)) if x is not None]
+                    link = PresetLink(r.preset, [f for f, _, _ in used], phases=[x for _, x, _ in used])
+                    if any(s != 1 for _, _, s in used) and (names := p.mirrored(matrick.mirror)):
+                        link.mirror, link.signs = names, [s for _, _, s in used]
                     self._apply_link(cue, link, p, contents[r.preset], r)
+                    cue.phasers = _replace_relative(cue.phasers, _linked_phasers(
+                        link, p.relative, lambda fid, a: self._passes(r, fid, a, contents[r.preset]), r.speed_master))
                     for x in fresh:
                         if set(x.fixtures) <= set(link.fixtures):
                             x.attributes = [a for a in x.attributes if a not in link.attributes]
@@ -1041,16 +1088,10 @@ class Show:
                 if (fid, attr) in moving:
                     cue.values.get(fid, {}).pop(attr, None)
                 else:                       # was das Preset nicht mehr enthält, gibt die Cue frei
-                    cue.values.setdefault(fid, {})[attr] = value
+                    cue.values.setdefault(fid, {})[attr] = _mirror(value, link.sign(fid, attr))
         cue.phasers = _without(cue.phasers, lambda fid, attr: (fid, attr) in touched)
-        phase = dict(zip(link.fixtures, link.phases))
-        for x in p.phasers:
-            own = dict(zip(x.fixtures, x.phases))
-            fids = [f for f in link.fixtures if (f, x.attribute) in touched and f in own]
-            if fids:
-                master = recipe and recipe.speed_master or x.speed_master
-                cue.phasers.append(replace(x, fixtures=fids, steps=list(x.steps), speed_master=master,
-                                           phases=[phase.get(f, 0.0) + own[f] for f in fids]))
+        cue.phasers += _linked_phasers(link, p.phasers, lambda fid, attr: (fid, attr) in touched,
+                                       recipe.speed_master if recipe else 0)
         link.attributes = sorted({a for _, a in touched} | set(link.attributes))
 
     # ------------------------------------------------------------ Executor-Seiten
@@ -1544,7 +1585,9 @@ class Show:
             p.phases = self.matricks.phases(len(p.fixtures), pf, pt)
         self.prog_phasers = [x for x in self.prog_phasers
                              if not (x.attribute == p.attribute and set(x.fixtures) & set(p.fixtures))]
-        self.prog_phasers.append(p)
+        link = PresetLink("", p.fixtures, mirror=self.matricks.mirror or "",
+                          signs=self.matricks.signs([(i, 0) for i in range(len(p.fixtures))]))
+        self.prog_phasers += _linked_phasers(link, [p])
         what = f"{len(p.steps)} Steps" if p.steps else p.form
         return f"Phaser {what} auf {p.attribute} für {_fmt_ids(p.fixtures)} ({p.speed:g} BPM)"
 
@@ -1807,7 +1850,8 @@ class Show:
             "groups": [{k: v for k, v in asdict(g).items() if (k != "grid" or v) and (k != "master" or v != 100)} for g in self.groups.values()],
             "presets": [{"ptype": p.ptype, "number": p.number, "label": p.label, "universal": p.universal,
                          "values": {str(f): a for f, a in p.values.items()},
-                         **({"phasers": [x.to_dict() for x in p.phasers]} if p.phasers else {})}
+                         **({"phasers": [x.to_dict() for x in p.phasers]} if p.phasers else {}),
+                         **({"relative": [x.to_dict() for x in p.relative]} if p.relative else {})}
                         for p in self.presets.values()],
             "sequences": [{
                 "number": s.number, "master": s.master, "label": s.label,
@@ -1821,7 +1865,7 @@ class Show:
                           "values": {str(f): a for f, a in c.values.items()},
                           "phasers": [p.to_dict() for p in c.phasers],
                           **({"command": c.command} if c.command else {}),
-                          **({"links": [asdict(x) for x in c.links]} if c.links else {}),
+                          **({"links": [x.to_dict() for x in c.links]} if c.links else {}),
                           **({"recipes": [x.to_dict() for x in c.recipes]} if c.recipes else {}),
                           **({"color": c.color} if c.color else {}),
                           **({"original": c.original} if c.original else {})} for c in s.cues.values()],
@@ -1892,7 +1936,8 @@ class Show:
         self.presets = {}
         for pd in data.get("presets", []):
             p = Preset(pd["ptype"], pd["number"], {int(f): a for f, a in pd["values"].items()},
-                       pd.get("label", ""), pd.get("universal", False), [Phaser(**x) for x in pd.get("phasers", [])])
+                       pd.get("label", ""), pd.get("universal", False), [Phaser(**x) for x in pd.get("phasers", [])],
+                       [Phaser(**x) for x in pd.get("relative", [])])
             self.presets[(p.ptype, p.number)] = p
         if not data.get("split_dimmers"):
             self._convert_dimmers()
@@ -1924,11 +1969,46 @@ class Show:
             o.phasers = phasers
 
 
-def _without(phasers: list[Phaser], drop: Callable[[int, str], bool]) -> list[Phaser]:
-    """Phaser ohne die Fixtures, für die drop(fixture, attribut) gilt. Relative bleiben unberührt."""
+def mirrors(names: str, attr: str) -> bool:
+    """Gehört das Attribut zu den gespiegelten? names: siehe MAtrick.mirror."""
+    return attr.split("@")[0].split("#")[0].lower() in names.lower().split()
+
+
+def _mirror(value: Optional[float], sign: int) -> Optional[float]:
+    """Fester Wert, an der Mitte des Kanals gespiegelt (-1) oder auf der Mitte (0)."""
+    return value if value is None or sign == 1 else 50.0 + (value - 50.0) * sign
+
+
+def _linked_phasers(link: PresetLink, phasers: list[Phaser], wanted: Callable[[int, str], bool] = lambda fid, attr: True,
+                    speed_master: int = 0) -> list[Phaser]:
+    """Die Phaser eines Presets für die Fixtures des Links, mit dessen Phasen und Spiegelung."""
+    phase = dict(zip(link.fixtures, link.phases))
     out = []
     for p in phasers:
-        keep = [i for i, fid in enumerate(p.fixtures) if p.relative or not drop(fid, p.attribute)]
+        own = {fid: p.offset(i) * 360.0 for i, fid in enumerate(p.fixtures)}
+        parts: dict[int, list[int]] = {}
+        for fid in link.fixtures:
+            if fid in own and wanted(fid, p.attribute):
+                parts.setdefault(link.sign(fid, p.attribute), []).append(fid)
+        for sign, fids in parts.items():
+            new = replace(p if sign == 1 else p.mirrored(sign), fixtures=fids, phases=[phase.get(f, 0.0) + own[f] for f in fids],
+                          speed_master=speed_master or p.speed_master)
+            new.steps = list(new.steps)
+            out.append(new)
+    return out
+
+
+def _replace_relative(phasers: list[Phaser], new: list[Phaser]) -> list[Phaser]:
+    """Neue relative Phaser ersetzen die bisherigen derselben Fixtures und Attribute."""
+    hit = {(fid, p.attribute) for p in new for fid in p.fixtures}
+    return _without(phasers, lambda fid, attr: (fid, attr) in hit, relative=True) + new
+
+
+def _without(phasers: list[Phaser], drop: Callable[[int, str], bool], relative: bool = False) -> list[Phaser]:
+    """Phaser ohne die Fixtures, für die drop(fixture, attribut) gilt. Betrifft nur absolute oder nur relative."""
+    out = []
+    for p in phasers:
+        keep = [i for i, fid in enumerate(p.fixtures) if p.relative != relative or not drop(fid, p.attribute)]
         if len(keep) == len(p.fixtures):
             out.append(p)
         elif keep:

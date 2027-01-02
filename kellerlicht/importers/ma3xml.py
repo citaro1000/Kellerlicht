@@ -247,7 +247,7 @@ class _Context:
                 entries, universal = self.entries_by_fixture(preset), _is_universal(preset)
                 attrs = {e.attr for own in entries.values() for e in own}
                 done = {fid for fid, attr in cooked if attr in attrs}
-                wanted = set(_recipe_spread(self, rec, group))
+                wanted = set(_recipe_places(self, rec, group, None))
                 if not universal:
                     wanted &= set(entries)
                 if done and not wanted <= done:
@@ -314,6 +314,11 @@ class _Context:
                 found = (_ma_number(st.get(name)) for st in steps)
                 return tuple(100.0 if v is None else max(0.0, round(v, 3)) for v in found)
 
+            def curve(name: str) -> tuple[Optional[float], ...]:
+                # Nur "Free" gibt den Griff direkt in Prozent des Kanals an
+                found = tuple(_ma_number(st.get(name)) if st.get(name + "SplineType") == "Free" else None for st in steps)
+                return found if len(steps) > 1 and any(v is not None for v in found) else ()
+
             # Speed (in Hertz) und Measure (in Schlägen) sind Festkommazahlen, Wert × 2^24
             speed, measure = _ma_number(ph.get("Speed")), _ma_number(ph.get("Measure"))
             out.append(_Entry(
@@ -321,10 +326,27 @@ class _Context:
                 speed=round(speed / (1 << 24) * 60.0, 2) if speed else 60.0,
                 beats=round(measure / (1 << 24), 3) if measure else 0.0,
                 widths=layer("Width"), transitions=layer("Trans"),
-                smooth=any(_ma_number(st.get(k)) for st in steps for k in ("Accel", "Decel")),
+                smooth=any(_ma_number(st.get(k)) for st in steps for k in ("Accel", "Decel")
+                           if st.get(k + "SplineType") != "Free"),
+                leaving=curve("Accel"), arriving=curve("Decel"),
                 phase=_ma_number(ph.get("Phase")), preset=self.preset_ref(ph.get("AbsPreset")),
                 refs=self._step_refs(steps), speed_master=self.speed_master(ph.get("SpeedMaster"))))
         return out
+
+    def curve(self, show: Show, fid: int, e: "_Entry", attr: str, relative: bool) -> tuple[tuple, tuple]:
+        """Griffe der Kurve in Prozent des Kanals, erst die aus den Steps heraus, dann die hinein. Leer ohne eigene."""
+        if relative != bool(e.relative) or not (e.leaving or e.arriving):
+            return (), ()
+        function = next((v.function for v in (e.relative or e.steps) if v.function), "")
+        scale = 1.0
+        if function and fid != e.fid and fid in show.patch and e.fid in show.patch:
+            # Das Preset stammt von einem anderen Gerät, und die Griffe zählen in Prozent von dessen Schwenkbereich
+            mine, other = (next((c.percent(function, 1.0, True) for c in show.channels(f) if c.attribute == a), None)
+                           for f, a in ((fid, attr), (e.fid, show.match_attribute(e.fid, e.attr))))
+            scale = mine / other if mine and other else 1.0
+        none = (None,) * len(e.relative or e.steps)
+        return tuple(tuple(None if v is None else round(v * scale, 4) for v in side or none)
+                     for side in (e.leaving, e.arriving))
 
     def speed_master(self, name: Optional[str]) -> int:
         """Nummer zum Namen eines Speed Masters, 0 = keiner. Sein Tempo steht nicht in der Datei.
@@ -425,6 +447,18 @@ class _Entry:
     phase: Optional[float] = None
     preset: str = ""          # aus diesem Preset stammt der Eintrag, z. B. "4.1"
     refs: tuple[str, ...] = ()       # dasselbe je Step
+    leaving: tuple[Optional[float], ...] = ()      # Griffe der Kurve, siehe Phaser.leaving
+    arriving: tuple[Optional[float], ...] = ()
+
+    def mirrored(self, sign: int) -> "_Entry":
+        """Andersherum (-1) oder still in der Mitte (0). Grad zählen ab der Mitte, Prozent von 0 bis 100."""
+        def turn(v: _Value, middle: float) -> _Value:
+            return replace(v, value=None if v.value is None else middle + (v.value - middle) * sign)
+
+        return replace(self, steps=[turn(v, 0.0 if v.function else 50.0) for v in self.steps],
+                       relative=[turn(v, 0.0) for v in self.relative], refs=(),
+                       leaving=tuple(None if v is None else v * sign for v in self.leaving),
+                       arriving=tuple(None if v is None else v * sign for v in self.arriving))
 
 
 def _is_universal(preset: ET.Element) -> bool:
@@ -464,6 +498,7 @@ def _add(ctx: _Context, show: Show, values: Values, phasers: list[Phaser], entri
          spread: Optional[dict[int, float]] = None, links: Optional["_Links"] = None, preset: str = "") -> None:
     """Einzelwerte in `values`, mehrstufige und relative Einträge als Phaser (einer je Attribut und Step-Folge)."""
     multi: dict[tuple, list[tuple[int, Optional[float]]]] = {}
+    moved: dict[tuple[int, str], tuple] = {}      # Relativer Anteil je Gerät und Attribut, der letzte gilt
     touched: set[tuple[int, str]] = set()
     for fid, e in entries:
         for relative in (False, True):
@@ -477,19 +512,28 @@ def _add(ctx: _Context, show: Show, values: Values, phasers: list[Phaser], entri
                 links.set(fid, attr, preset or e.preset)
             if len(steps) == 1 and not relative:
                 values.setdefault(fid, {})[attr] = steps[0]
-            elif any(steps) if relative else any(v is not None for v in steps):
-                key = (attr, tuple(steps), e.speed, e.speed_master, e.beats, e.widths, e.transitions, e.smooth, relative,
-                       () if relative else e.refs)
-                multi.setdefault(key, []).append((fid, spread.get(fid, 0.0) if spread else e.phase or 0.0))
+                continue
+            leaving, arriving = ctx.curve(show, fid, e, attr, relative)
+            key = (attr, tuple(steps), e.speed, e.speed_master, e.beats, e.widths, e.transitions, e.smooth, relative,
+                   () if relative else e.refs, leaving, arriving)
+            place = (fid, spread.get(fid, 0.0) if spread else e.phase or 0.0)
+            if relative:
+                moved[(fid, attr)] = key, place
+            elif any(v is not None for v in steps):
+                multi.setdefault(key, []).append(place)
+    for key, place in moved.values():
+        if any(key[1]) or any(key[-2]) or any(key[-1]):       # beim Kreis steht die Bewegung von Pan nur in der Kurve
+            multi.setdefault(key, []).append(place)
     # spätere Einträge ersetzen die Phaser früherer Rezepte am selben Attribut, auch durch einen festen Wert
-    if phasers and touched:
-        fixed = [p for p in phasers if not p.relative]
-        phasers[:] = [p for p in phasers if p.relative] + _without(fixed, lambda fid, attr: (fid, attr) in touched)
-    for (attr, steps, speed, speed_master, beats, widths, transitions, smooth, relative, refs), found in multi.items():
+    phasers[:] = _without(phasers, lambda fid, attr: (fid, attr) in touched)
+    phasers[:] = _without(phasers, lambda fid, attr: (fid, attr) in moved, relative=True)
+    for (attr, steps, speed, speed_master, beats, widths, transitions, smooth, relative, refs,
+         leaving, arriving), found in multi.items():
         phasers.append(Phaser(fixtures=[fid for fid, _ in found], attribute=attr, form="steps", speed=speed,
                               speed_master=speed_master,
                               steps=list(steps), relative=relative, widths=list(widths),
                               transitions=list(transitions), beats=beats, smooth=smooth, refs=list(refs),
+                              leaving=list(leaving), arriving=list(arriving),
                               phases=[phase for _, phase in found]))
 
 
@@ -499,7 +543,8 @@ class _Links:
     def __init__(self, targets: set[str]):
         self.targets = targets
         self.owner: dict[tuple[int, str], str] = {}
-        self.spread: dict[str, dict[int, float]] = {}      # Preset -> Phase je Fixture aus dem Rezept
+        # Preset -> Phase, gespiegelte Attribute und Richtung je Fixture aus dem Rezept
+        self.places: dict[str, dict[int, tuple[float, str, int]]] = {}
 
     def set(self, fid: int, attr: str, preset: str) -> None:
         if preset in self.targets:
@@ -511,12 +556,13 @@ class _Links:
         attrs: dict[tuple[str, int], set[str]] = {}
         for (fid, attr), preset in self.owner.items():
             attrs.setdefault((preset, fid), set()).add(attr)
-        groups: dict[tuple[str, tuple[str, ...]], list[int]] = {}
+        groups: dict[tuple[str, tuple[str, ...], str], list[tuple[int, float, int]]] = {}
         for (preset, fid), names in attrs.items():
-            groups.setdefault((preset, tuple(sorted(names))), []).append(fid)
-        return [PresetLink(preset, fids, list(names),
-                           [self.spread.get(preset, {}).get(f, 0.0) for f in fids])
-                for (preset, names), fids in groups.items()]
+            phase, mirror, sign = self.places.get(preset, {}).get(fid, (0.0, "", 1))
+            groups.setdefault((preset, tuple(sorted(names)), mirror), []).append((fid, phase, sign))
+        return [PresetLink(preset, [fid for fid, _, _ in found], list(names), [phase for _, phase, _ in found],
+                           mirror, [sign for _, _, sign in found] if mirror else [])
+                for (preset, names, mirror), found in groups.items()]
 
 
 def _recipe_matrick(ctx: _Context, rec: ET.Element) -> MAtrick:
@@ -524,15 +570,24 @@ def _recipe_matrick(ctx: _Context, rec: ET.Element) -> MAtrick:
     ref, _ = ctx.lookup(rec.get("MAtricks"))
     if ref is not None:
         attrs.update(ref.attrib)
-    attrs.update({k: v for k, v in rec.attrib.items() if k.startswith(("X", "Y", "Phase")) and v not in ("None", "")})
-    return from_ma_xml(attrs)
+    own = {k: v for k, v in rec.attrib.items() if k.startswith(("X", "Y", "Phase", "Invert")) and v not in ("None", "")}
+    if "PhaserTransform" not in own:      # dann stammt das Spiegeln samt Schaltern aus dem MAtricks-Objekt
+        own = {k: v for k, v in own.items() if v != "No"}
+    return from_ma_xml(attrs | own)
 
 
-def _recipe_spread(ctx: _Context, rec: ET.Element, group: ET.Element) -> dict[int, float]:
-    """Fixtures des Rezepts nach der Unterauswahl der MAtricks, mit ihrem Phasenversatz."""
+def _recipe_places(ctx: _Context, rec: ET.Element, group: ET.Element,
+                   preset: Optional[ET.Element]) -> dict[int, tuple[float, str, int]]:
+    """Fixtures des Rezepts nach der Unterauswahl der MAtricks: Phasenversatz, gespiegelte Attribute und Richtung."""
     places = _group(0, group, "").places()
-    phases = _recipe_matrick(ctx, rec).spread(list(places.values()))
-    return {fid: phase for fid, phase in zip(places, phases) if phase is not None}
+    matrick, grid = _recipe_matrick(ctx, rec), list(places.values())
+    signs, mirror = matrick.signs(grid), ""
+    if preset is not None and any(s != 1 for s in signs):
+        entries = [e for own in ctx.entries_by_fixture(preset).values() for e in own]
+        moving = {e.attr for e in entries if len(e.steps or e.relative) > 1}    # siehe Preset.mirrored
+        mirror = " ".join(n for n in matrick.mirror.split() if not moving or n in moving)
+    return {fid: (phase, mirror, sign if mirror else 1)
+            for fid, phase, sign in zip(places, matrick.spread(grid), signs) if phase is not None}
 
 
 def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
@@ -549,8 +604,10 @@ def _apply_recipe(ctx: _Context, show: Show, rec: ET.Element, values: Values,
         return
     entries = ctx.entries_by_fixture(preset)
     universal = _is_universal(preset)
-    spread = _recipe_spread(ctx, rec, group)
-    picked = [(fid, e) for fid in spread
+    places = _recipe_places(ctx, rec, group, preset)
+    spread = {fid: phase for fid, (phase, _, _) in places.items()}
+    picked = [(fid, e.mirrored(sign) if sign != 1 and e.attr in mirror.split() else e)
+              for fid, (_, mirror, sign) in places.items()
               for e in entries.get(fid) or (_for_fixture(show, entries, fid) if universal else [])
               if names is None or e.attr.lower() in names]
     if override := ctx.speed_master(rec.get("SpeedMasterOverride")):
@@ -568,13 +625,11 @@ def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Ele
     keep = f"{ptype}.{number}" in ctx.copied      # auch leere oder freigebende Presets lassen sich kopieren
     for fid, own in entries.items():
         for e in own:
-            if e.relative:
-                ctx.res.notes["Relative Anteile von Presets wirken in den Sequenzen, fehlen aber im Preset-Pool"] += 1
             resolved = ctx.resolve(show, fid, e)
             if resolved and (resolved[1][0] is not None or keep):
                 vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
     # Mehrstufige Einträge als Phaser
-    moving = [(fid, e) for fid, own in entries.items() if fid in show.patch for e in own if len(e.steps) > 1]
+    moving = [(fid, e) for fid, own in entries.items() if fid in show.patch for e in own if len(e.steps) > 1 or e.relative]
     if universal:
         # Grad-Werte und Phaser hängen vom Gerät ab: für jedes passende Fixture einzeln eintragen
         for fid in show.patch:
@@ -585,12 +640,13 @@ def _read_preset(ctx: _Context, show: Show, ptype: int, number: int, obj: ET.Ele
                 for e in found:
                     if (resolved := ctx.resolve(show, fid, e)) and resolved[1][0] is not None:
                         vals.setdefault(fid, {})[resolved[0]] = resolved[1][0]
-            moving += [(fid, e) for e in found if len(e.steps) > 1]
+            moving += [(fid, e) for e in found if len(e.steps) > 1 or e.relative]
     phasers: list[Phaser] = []
     _add(ctx, show, {}, phasers, moving)
     if not vals and not phasers and not keep:
         return None
-    return Preset(ptype, number, vals, _label(obj), universal, [p for p in phasers if not p.relative])
+    return Preset(ptype, number, vals, _label(obj), universal, [p for p in phasers if not p.relative],
+                  [p for p in phasers if p.relative])
 
 
 def _cue_commands(ctx: _Context, show: Show, text: str) -> list[str]:
@@ -640,7 +696,8 @@ def _read_sequence(ctx: _Context, show: Show, seq_el: ET.Element, number: int) -
                 if (ref := ctx.preset_ref(rec.get("Values"))) in ctx.targets:
                     selection, _ = ctx.lookup(rec.get("Selection"))
                     if selection is not None:
-                        links.spread.setdefault(ref, {}).update(_recipe_spread(ctx, rec, selection))
+                        preset, _ = ctx.lookup(rec.get("Values"))
+                        links.places.setdefault(ref, {}).update(_recipe_places(ctx, rec, selection, preset))
                 group = ctx.group_number(rec) if ctx.stored and rec.get("Enabled", "Yes") == "Yes" else 0
                 names, certain = ctx.recipe_filter(rec)
                 if names is not None and ref not in ctx.targets and group in ctx.stored and ref:
