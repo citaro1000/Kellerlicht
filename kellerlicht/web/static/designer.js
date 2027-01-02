@@ -11,11 +11,11 @@
   const ACTIONS = { button: [["sequence", "Sequenz"], ["macro", "Makro"], ["command", "Befehl"], ["alloff", "Alle Sequenzen aus"], ["speed", "Tempo eintippen (BPM)"]],
                     fader: [["sequence", "Helligkeit einer Sequenz"], ["group", "Groupmaster einer Gruppe"],
                             ["grandmaster", "Gesamthelligkeit (Grand Master)"], ["speed", "Tempo (Speed Master)"]] };
-  const EXTRAS = [["off", "Aus"], ["on", "An"], ["go", "Go+"], ["toggle", "Toggle"]];
+  const EXTRAS = [["off", "Aus"], ["on", "An"], ["go", "Go+"], ["toggle", "Toggle"], ["goto", "Goto Cue"]];
   const FN_HELP = { toggle: "Tippen schaltet an, noch einmal tippen aus.", go: "Jedes Tippen geht zur nächsten Cue.",
     goback: "Tippen geht zur vorigen Cue.", off: "Tippen schaltet die Sequenz aus.", top: "Tippen startet bei Cue 1.",
     temp: "An, solange die Taste gehalten wird.", flash: "Sofort voll, solange die Taste gehalten wird.",
-    swap: "Wie Flash, alles andere wird dunkel." };
+    swap: "Wie Flash, alles andere wird dunkel.", goto: "Jedes Tippen startet diese Cue." };
 
   let panel = null, defaultHelp = "", sheetId = 1, selected = null, snap = true, drag = false;
   let undo = [], redo = [], lastKey = "", lastTime = 0;
@@ -83,8 +83,13 @@
     const o = { sequence: seqOf, macro: macroOf, group: groupOf, preset: presetOf, speed: speedOf }[e.action](e.ref);
     return (o && o.label) || (e.action === "preset" ? "Farbe" : { sequence: "Sequenz ", macro: "Makro ", group: "Gruppe ", speed: "Speed " }[e.action] + e.ref);
   }
-  const hasCue = (e) => e.kind === "button" && e.action === "sequence" && ["go", "toggle"].includes(e.function);
+  const hasCue = (e) => e.kind === "button" && e.action === "sequence" && ["go", "toggle", "goto"].includes(e.function);
   const cueOptions = (ref) => (seqOf(ref) ? seqOf(ref).cues : []).map(c => [String(c.number), c.label || "Cue " + c.number, c.color || ""]);
+  const cueChoices = (ref, cue) => {
+    const opts = cueOptions(ref).map(c => [c[0], c[0] + " " + c[1]]);
+    if (cue && !opts.some(o => o[0] === cue)) opts.push([cue, `Cue ${cue} (gibt es nicht)`]);
+    return opts;
+  };
   function appearance(e) {      // wie PanelControl._color, ohne die laufende Cue
     const s = e.action === "sequence" && seqOf(e.ref), cue = s && hasCue(e) && s.cues.find(c => String(c.number) === e.cue);
     return cue && cue.color || s && s.color || "";
@@ -93,6 +98,7 @@
     if (e.action === "sequence") {
       const s = seqOf(e.ref);
       if (!e.ref || !s || !s.cues.length) return !e.ref ? "nicht belegt" : !s ? `Sequenz ${e.ref} gibt es nicht` : `Sequenz ${e.ref} hat keine Cues`;
+      if (e.kind === "button" && e.function === "goto" && !e.cue) return "Cue fehlt";
       return hasCue(e) && e.cue && !s.cues.some(c => String(c.number) === e.cue) ? `Cue ${e.cue} gibt es nicht` : "";
     }
     if (e.action === "macro") return !e.ref ? "nicht belegt" : macroOf(e.ref) ? "" : `Makro ${e.ref} gibt es nicht`;
@@ -433,10 +439,15 @@
       if (!opts.some(o => o[0] === x.ref)) opts.push([x.ref, x.ref + (x.ref === own ? " (eigene Sequenz, ohne Wirkung)" : " (gibt es nicht)")]);
       const s = selectInput(opts, x.ref), f = selectInput(EXTRAS, x.function), del = el("button", "", "✕");
       s.setAttribute("aria-label", "Sequenz"); f.setAttribute("aria-label", "Aktion"); del.title = "Entfernen"; del.setAttribute("aria-label", "Entfernen");
-      s.addEventListener("change", () => edit(l => { l[i].ref = s.value; }));
-      f.addEventListener("change", () => edit(l => { l[i].function = f.value; }));
+      const first = (ref) => (cueOptions(ref)[0] || ["1"])[0];
+      s.addEventListener("change", () => edit(l => { l[i].ref = s.value; if (l[i].function === "goto") l[i].cue = first(s.value); }));
+      f.addEventListener("change", () => edit(l => { l[i].function = f.value; if (f.value === "goto") l[i].cue = first(x.ref); else delete l[i].cue; }));
       del.addEventListener("click", () => edit(l => { l.splice(i, 1); }));
       row.append(s, f, del); props.append(row);
+      if (x.function === "goto") {
+        const c = selectInput(cueChoices(x.ref, x.cue), x.cue); c.className = "dcue"; c.setAttribute("aria-label", "Cue");
+        c.addEventListener("change", () => edit(l => { l[i].cue = c.value; })); row.append(c);
+      }
     });
     const free = seqs.find(o => !list.some(x => x.ref === o[0])), more = el("button", "", "+ Andere Sequenz");
     more.disabled = !free;
@@ -493,7 +504,7 @@
     } else if (["sequence", "macro", "group", "speed"].includes(e.action)) {
       const opts = pool(e.action), what = { sequence: "Sequenz", macro: "Makro", group: "Gruppe", speed: "Speed Master" }[e.action];
       if (!opts.some(o => o[0] === e.ref)) opts.unshift([e.ref, e.ref ? e.ref + " (gibt es nicht)" : opts.length ? "Bitte wählen" : `Noch kein Objekt „${what}“ in der Show`]);
-      bind(field(props, what, selectInput(opts, e.ref)), "", v => { e.ref = v; e.cue = ""; }).addEventListener("change", form);
+      bind(field(props, what, selectInput(opts, e.ref)), "", v => { e.ref = v; e.cue = e.function === "goto" ? (cueOptions(v)[0] || [""])[0] : ""; }).addEventListener("change", form);
     }
     if (e.action === "speed" && e.kind === "fader") {
       const two = el("div", "two"); props.append(two);
@@ -513,17 +524,19 @@
         : "Diese Sequenz hat höchstens eine Cue. Ein Dropdown lohnt sich ab zwei."));
       return;
     }
-    const fn = bind(field(props, "Beim Tippen", selectInput(ui.exec_functions.map(f => [f, FN_NAMES[f]]), e.function)), "", v => { e.function = v; });
+    const fn = bind(field(props, "Beim Tippen", selectInput(ui.exec_functions.concat("goto").map(f => [f, FN_NAMES[f]]), e.function)), "", v => {
+      e.function = v;
+      if (v === "goto" && !e.cue) e.cue = (cueOptions(e.ref)[0] || [""])[0];
+    });
     fn.addEventListener("change", form);
     const cues = hasCue(e) ? cueOptions(e.ref) : [], fixed = hasCue(e) && e.cue;
     if (cues.length > 1 || fixed) {
-      const opts = [["", e.function === "go" ? "der Reihe nach" : "die erste"], ...cues.map(c => [c[0], c[0] + " " + c[1]])];
-      if (fixed && !cues.some(c => c[0] === e.cue)) opts.push([e.cue, `Cue ${e.cue} (gibt es nicht)`]);
+      const opts = [...(e.function === "goto" ? [] : [["", e.function === "go" ? "der Reihe nach" : "die erste"]]), ...cueChoices(e.ref, e.cue)];
       bind(field(props, "Startet Cue", selectInput(opts, e.cue || "")), "", v => { e.cue = v; }).addEventListener("change", form);
     }
-    props.append(el("p", "", !fixed ? FN_HELP[e.function] : e.function === "go" ? "Jedes Tippen startet diese Cue."
+    props.append(el("p", "", !fixed ? FN_HELP[e.function] : e.function !== "toggle" ? "Jedes Tippen startet diese Cue."
       : "Tippen startet diese Cue. Läuft sie schon, schaltet Tippen die Sequenz aus."));
-    if (["toggle", "go", "top"].includes(e.function))
+    if (["toggle", "go", "top", "goto"].includes(e.function))
       check(props, "Schaltet dabei die Sequenzen der anderen Buttons aus (immer nur eine Szene)", e.solo, v => { e.solo = v; });
   }
 

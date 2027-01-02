@@ -93,7 +93,8 @@ class PanelControl:
         show = self.app.show
         if e.action == "sequence":
             s = show.sequences.get(int(e.ref)) if e.ref else None
-            return s is not None and bool(s.cues) and (e.start_cue is None or e.start_cue in s.cues)
+            return s is not None and bool(s.cues) and (e.start_cue in s.cues if e.start_cue is not None
+                                                       else e.kind != "button" or e.function != "goto")
         if e.action == "macro":
             return bool(e.ref) and int(e.ref) in show.macros
         if e.action == "group":
@@ -245,7 +246,7 @@ class PanelControl:
             return
         show, seq = self.app.show, int(e.ref)
         others = set()                     # diese Sequenzen blendet die Taste beim Einschalten aus
-        if e.function in ("go", "toggle", "top"):
+        if e.function in ("go", "toggle", "top", "goto"):
             if e.solo:
                 others = {int(b.ref) for b in show.panel.elements
                           if b.kind == "button" and b.action == "sequence" and b.ref}
@@ -275,6 +276,10 @@ class PanelControl:
                 continue
             if fn == "off":
                 show.choose_cue(number, None)
+                continue
+            if fn == "goto":
+                if float(x["cue"]) in s.cues:
+                    show.choose_cue(number, float(x["cue"]))
                 continue
             if fn == "on":
                 if show.shown_cue(s) is not None:

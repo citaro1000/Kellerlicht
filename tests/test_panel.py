@@ -471,3 +471,34 @@ def test_readonly_color_field(tmp_path):
     app.panel._pick(1, "#00ff00", False)
     assert app.show.preset_colors(1) == ["#00ff00"]
     assert [e.get("readonly") for e in app.show.panel.to_json()["elements"]] == [None, True]
+
+
+def test_goto_button_and_extra(tmp_path):
+    elements = [button(1, ref="5", function="goto", cue="2", extras=[{"ref": "6", "function": "goto", "cue": "2"}]),
+                button(2, ref="5", function="goto"), button(3, ref="6", function="goto", cue="1", solo=True),
+                button(4, ref="1", extras=[{"ref": "6", "function": "goto", "cue": "9"}])]
+
+    async def check(app, client, ws, until):
+        show = app.show
+        for line in ("Sequence 5 Cue 1", "Sequence 5 Cue 2", "Sequence 6 Cue 1", "Sequence 6 Cue 2"):
+            show.execute("Fixture 1 At Full")
+            show.execute("Store " + line)
+
+        async def tap(n):
+            for down in (True, False):
+                await ws.send_json({"press": {"id": n, "down": down}})
+                await asyncio.sleep(0.05)
+            return show.sequences[5].current, show.sequences[6].current
+        assert await tap(1) == (2, 2) and await tap(1) == (2, 2)          # schaltet beim zweiten Mal nicht aus
+        assert app.panel._element_state(app.panel._element(2, "button")) == {"off": True}      # ohne Cue nicht belegt
+        assert await tap(4) == (2, 2)                                     # Cue 9 gibt es nicht
+        assert await tap(3) == (None, 1)                                  # immer nur eine Szene
+        saved = show.to_json()["panel"]["elements"]
+        assert saved[0]["extras"] == [{"ref": "6", "function": "goto", "cue": "2"}]
+    run(tmp_path, elements, check)
+
+
+def test_goto_extra_needs_a_cue():
+    for cue in ({}, {"cue": "x"}):
+        with pytest.raises(ValueError):
+            PanelElement(1, "button", action="sequence", extras=[{"ref": "6", "function": "goto", **cue}])
