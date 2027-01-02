@@ -204,3 +204,25 @@ def test_api(tmp_path):
         await client.put("/api/midi", json={"enabled": False, "device": "auto"})
         assert app.midi.message()["midi"] is None
     run(tmp_path, check)
+
+
+def test_several_functions_on_one_key(tmp_path):
+    async def check(app, client, key):
+        show = app.show
+        r = await client.put("/api/midi/map/note:60", json={"kind": "sequence", "ref": "1", "function": "flash", "more": [
+            {"kind": "executor", "ref": "209"},                 # leer: hält die übrigen nicht auf
+            {"kind": "sequence", "ref": "2", "function": "temp"}, {"kind": "command", "ref": "Fixture 1 At 30"}]})
+        assert r.status == 200
+        show.save()
+        assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == show.midi_map
+        await key(("note", 60), True)
+        assert show.sequences[1].flash and show.sequences[2].current == 1 and show.programmer[1]["Dimmer"] == 30
+        del show.midi_map["note:60"]                            # Loslassen gilt trotzdem beiden Sequenzen
+        await key(("note", 60), False)
+        assert not show.sequences[1].flash and show.sequences[2].current is None and not app.midi.held
+        one = {"kind": "macro", "ref": "3"}
+        for more in ([{"kind": "macro"}], [{"kind": "grandmaster"}], [{**one, "more": [one]}], [one] * 20, "x", ["x"]):
+            assert (await client.put("/api/midi/map/note:60", json={**one, "more": more})).status == 400, more
+        await client.put("/api/midi/map/note:60", json=one)     # ohne weitere Funktion gespeichert wie bisher
+        assert show.to_json()["midi"]["note:60"] == {"kind": "macro", "ref": "3", "function": "go", "label": ""}
+    run(tmp_path, check)

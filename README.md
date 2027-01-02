@@ -297,6 +297,8 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
 
 - **Funktionen:** Executor oder Sequenz (jeweils Go+, Flash, Temp, Toggle …), Makro, Gruppe, Preset oder ein eigener Befehl.
   Flash, Swap und Temp wirken, solange die Taste gedrückt ist. Executor gelten immer für die aktuelle Seite.
+- **Mehrere Funktionen:** *+ Weitere Funktion* hängt bis zu 20 Funktionen an dieselbe Taste, sie laufen der Reihe nach
+  (z. B. Gruppe, dann Preset). Auch ein Fader oder Poti kann so mehreres zugleich regeln. Die Farbe richtet sich nach der ersten.
 - **Oktaven:** Belegt wird die Note. Mit OCTAVE −/+ am Keyboard erreicht man deshalb weitere, eigene Belegungen.
   Das Bild folgt der zuletzt gedrückten Taste.
 - **Knöpfe:** SUSTAIN lässt sich belegen (Controller 64). ARP, TAP TEMPO, PROGRAM und OCTAVE steuern nur das Keyboard

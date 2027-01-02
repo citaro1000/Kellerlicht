@@ -17,6 +17,7 @@ EXEC_FUNCTIONS = ("go", "goback", "off", "toggle", "temp", "flash", "swap", "top
 MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster", "speed")
 MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster", "speed")     # für Fader, Potis und Encoder
 MIDI_VALUE_ONLY = ("grandmaster", "speed")     # nicht für Tasten, die tippen das Tempo mit dem Befehl „SpeedMaster 1 Tap“ ein
+MIDI_MAX_ACTIONS = 20
 MIDI_VALUE_FUNCTIONS = ("master", "start")     # start: schaltet die Sequenz auch ein und bei 0 wieder aus
 # Bedienseite: was ein Element auslösen kann
 PANEL_ACTIONS = {"button": ("sequence", "macro", "command", "alloff", "speed"), "fader": ("sequence", "group", "grandmaster", "speed"),
@@ -109,6 +110,7 @@ class MidiBinding:
     label: str = ""
     low: int = SPEED_LOW          # nur bei speed: BPM ganz unten und ganz oben
     high: int = SPEED_HIGH
+    more: list["MidiBinding"] = field(default_factory=list)     # weitere Funktionen, der Reihe nach nach dieser
 
     def __post_init__(self) -> None:
         if self.kind not in MIDI_KINDS:
@@ -125,10 +127,23 @@ class MidiBinding:
         if self.function not in EXEC_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
             raise ValueError(f"Unbekannte Executor-Funktion: {self.function}")
         self.low, self.high = _speed_range(self.low, self.high)
+        if not isinstance(self.more, list) or len(self.more) >= MIDI_MAX_ACTIONS:
+            raise ValueError(f"Höchstens {MIDI_MAX_ACTIONS} Funktionen je Taste oder Regler")
+        self.more = [b if isinstance(b, MidiBinding) else MidiBinding(**b) for b in self.more]
+        if any(b.more for b in self.more):
+            raise ValueError("Weitere Funktionen können selbst keine weiteren haben")
+
+    @property
+    def actions(self) -> list["MidiBinding"]:
+        return [self, *self.more]
 
     def to_json(self) -> dict:
-        """Ohne den üblichen Bereich: Sonst gälten gespeicherte Shows als geändert."""
-        return _without_usual_range(asdict(self))
+        """Ohne den üblichen Bereich und ohne leere Liste: Sonst gälten gespeicherte Shows als geändert."""
+        d = _without_usual_range(asdict(self))
+        del d["more"]
+        if self.more:
+            d["more"] = [b.to_json() for b in self.more]
+        return d
 
 
 def _without_usual_range(d: dict) -> dict:
@@ -271,7 +286,9 @@ def check_midi_key(key: str) -> str:
 
 
 def check_midi_binding(key: str, binding: MidiBinding) -> None:
-    """Passt die Funktion zum Bedienelement? Fader regeln Helligkeit oder Tempo, Tasten lösen etwas aus."""
+    """Passen die Funktionen zum Bedienelement? Fader regeln Helligkeit oder Tempo, Tasten lösen etwas aus."""
+    for b in binding.more:
+        check_midi_binding(key, b)
     fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster", "speed")
                                                   or binding.function in MIDI_VALUE_FUNCTIONS)
             if midicraft.is_value(key) else

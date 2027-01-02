@@ -263,3 +263,16 @@ def test_alsa_port_sends(tmp_path):
     port.send([bytes([0x90, 1, 20])])
     assert port.read(1) == [("note", 1, 20, 1)]
     port.close()
+
+
+def test_fader_with_several_functions(tmp_path, monkeypatch):
+    async def check(app, client, signal, ports):
+        await enable(client, "fade")
+        r = await client.put("/api/midi/map/fade/f1", json={"kind": "grandmaster", "more": [
+            {"kind": "executor", "ref": "209", "function": "master"}, {"kind": "sequence", "ref": "2", "function": "master"}]})
+        assert r.status == 200
+        await signal("cc", 10, 0)
+        assert app.show.grandmaster == 0 and app.show.sequences[2].master == 0
+        r = await client.put("/api/midi/map/fade/f1", json={"kind": "grandmaster", "more": [{"kind": "macro", "ref": "3"}]})
+        assert r.status == 400                      # ein Makro passt nicht auf einen Fader
+    run(tmp_path, monkeypatch, check)
