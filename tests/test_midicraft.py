@@ -86,7 +86,7 @@ def test_keys_and_functions_are_checked(tmp_path, monkeypatch):
         for key, body, status in (("push/b1", {"kind": "executor", "ref": "201", "function": "flash"}, 200),
                                   ("push/b1", {"kind": "grandmaster"}, 400),
                                   ("push/b1", {"kind": "sequence", "ref": "1", "function": "master"}, 400),
-                                  ("push/b1", {"kind": "speed", "ref": "1"}, 400),
+                                  ("push/b1", {"kind": "speed", "ref": "0"}, 400),
                                   ("fade/f3", {"kind": "speed", "ref": "0", "function": "master"}, 400),
                                   ("fade/f3", {"kind": "speed", "ref": "7", "function": "master", "low": 90, "high": 90}, 400),
                                   ("fade/f3", {"kind": "speed", "ref": "7", "function": "master", "low": 60, "high": 187}, 200),

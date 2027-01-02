@@ -4,10 +4,11 @@
 
 (() => {
   const page = $("midi");
-  const KINDS = ["executor", "sequence", "macro", "group", "preset", "overwrite", "command"];
+  const KINDS = ["executor", "sequence", "macro", "group", "preset", "overwrite", "speed", "command"];
   const KIND = Object.assign({}, KIND_NAMES, { executor: "Executor", sequence: "Sequenz", overwrite: "Preset überschreiben", grandmaster: "Grandmaster", speed: "Tempo (Speed Master)" });
   const VALUE_KINDS = ["executor", "sequence", "group", "grandmaster", "speed"];      // Fader, Potis und Encoder
   const VALUE_FN = { master: "Helligkeit", start: "Helligkeit mit Start" };
+  const kindName = (kind, isReg) => kind === "speed" && !isReg ? "Tempo eintippen (Tap)" : KIND[kind];
   const PART = { b: "Taste", f: "Fader", p: "Poti", e: "Encoder" };
   const hasFunction = (kind) => kind === "executor" || kind === "sequence";
   const COLOR = { executor: "#ffb400", sequence: "#6cf06c", macro: "#ff6b6b", group: "#5aa9ff", preset: "#3fd6c0", overwrite: "#3fd6c0", command: "#c58bff", grandmaster: "#f2f2f2", speed: "#ff8ad8" };
@@ -44,6 +45,7 @@
     if (b.kind === "grandmaster") return "Grandmaster";
     if (b.kind === "overwrite") return elementText({ kind: "preset", ref: b.source });
     if (VALUE_FN[b.function]) return elementText({ kind: b.kind, ref: b.ref });
+    if (b.kind === "speed") return "Tap " + elementText({ kind: b.kind, ref: b.ref });
     // Name nur von der aktuellen Seite: der Executor gilt immer dort
     const s = b.function === "goto" && b.kind === "sequence" ? seqOf(b.ref) : null, cue = s && s.cues.find(c => String(c.number) === b.cue);
     if (cue && cue.label) return cue.label;       // mehrere Tasten derselben Sequenz heißen wie ihre Cue
@@ -66,7 +68,7 @@
     node.setAttribute("tabindex", "0");
     node.setAttribute("role", "button");
     node.setAttribute("aria-label", keyName(key) + ": " + (b ? bindingText(b) : "frei"));
-    node.append(svg("title", {}, keyName(key) + ": " + (b ? [b].concat(moreOf(b)).map(a => KIND[a.kind] + " " + actionText(a)).join(", dann ") : "frei")));
+    node.append(svg("title", {}, keyName(key) + ": " + (b ? [b].concat(moreOf(b)).map(a => kindName(a.kind, isValue(key)) + " " + actionText(a)).join(", dann ") : "frei")));
     node.addEventListener("click", () => select(key));
     node.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(key); const n = picture.querySelector(`[data-key="${key}"]`); if (n) n.focus(); }
@@ -238,7 +240,7 @@
   };
   // Felder für eine einzelne Funktion. read() liefert sie für den Server, error() sagt, was noch fehlt.
   function actionFields(start, isReg) {
-    const node = el("div", "mref"), kind = field(node, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
+    const node = el("div", "mref"), kind = field(node, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, kindName(k, isReg)]), start.kind));
     const box = el("div", "mref"); node.append(box);
     let ref = () => "", fn = () => "go", range = () => ({});
     const buildRef = () => {
@@ -270,6 +272,10 @@
       ref = () => s.value;
       if (kind.value === "speed") {
         if (!same) s.value = mainSpeed();
+        if (!isReg) {
+          box.append(el("small", "", "Im Takt der Musik drücken, ab dem zweiten Mal gilt das Tempo. Es wirkt auf alle Sequenzen mit diesem Speed Master."));
+          return;
+        }
         const two = el("div", "two"); box.append(two);
         const low = field(two, "Ganz unten (BPM)", numInput(same ? start.low : 0, 0, 600)), high = field(two, "Ganz oben (BPM)", numInput(same ? start.high : 225, 0, 600));
         range = () => ({ low: +low.value, high: +high.value });
@@ -458,7 +464,7 @@
     keys.forEach(key => {
       const b = map[key], row = el("button", "mrow");
       const dot = el("i"); dot.style.background = COLOR[b.kind];
-      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", moreOf(b).length ? `${moreOf(b).length + 1} Funktionen` : b.kind === "speed" ? `Tempo · ${b.low} bis ${b.high} BPM` : VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
+      row.append(dot, el("b", "", keyName(key)), el("span", "", bindingText(b)), el("small", "", moreOf(b).length ? `${moreOf(b).length + 1} Funktionen` : b.kind === "speed" && !isValue(key) ? "Tempo eintippen" : b.kind === "speed" ? `Tempo · ${b.low} bis ${b.high} BPM` : VALUE_FN[b.function] && b.kind !== "grandmaster" ? KIND[b.kind] + " · " + VALUE_FN[b.function] : KIND[b.kind]));
       row.addEventListener("click", () => select(key));
       list.append(row);
     });

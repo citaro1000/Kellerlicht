@@ -277,3 +277,18 @@ def test_key_overwrites_a_preset(tmp_path):
         show.save()
         assert Show(Library(tmp_path / "library"), tmp_path / "show.json").midi_map == show.midi_map
     run(tmp_path, check)
+
+
+def test_tap_tempo(tmp_path):
+    async def check(app, client, key):
+        r = await client.put("/api/midi/map/note:60", json={"kind": "speed", "ref": "7", "more": [{"kind": "speed", "ref": "8"}]})
+        assert r.status == 200
+        before = app.show.speed(7).bpm
+        # verspätet verarbeitet, es zählt der Zeitpunkt des Drückens. Loslassen zählt nicht
+        for i, (down, at) in enumerate(((True, 1000.0), (False, 1000.1), (True, 1000.4), (False, 1000.6))):
+            await app.midi._handle("note:60", down, None, at)
+            assert i >= 2 or app.show.speed(7).bpm == before        # erst ab dem zweiten Mal
+        assert app.show.speed(7).bpm == app.show.speed(8).bpm == 150
+        app.show.midi_map["push/b1"] = MidiBinding("speed", "7")
+        assert app.midi._lamp("push/b1") == 13
+    run(tmp_path, check)

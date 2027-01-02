@@ -19,7 +19,6 @@ CUE_PATTERN = r"[0-9]{1,9}(\.[0-9]{1,6})?"
 PRESET_PATTERN = r"[1-9][0-9]?\.[1-9][0-9]{0,5}"
 MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "overwrite", "command", "grandmaster", "speed")
 MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster", "speed")     # für Fader, Potis und Encoder
-MIDI_VALUE_ONLY = ("grandmaster", "speed")     # nicht für Tasten, die tippen das Tempo mit dem Befehl „SpeedMaster 1 Tap“ ein
 MIDI_MAX_ACTIONS = 20
 MIDI_VALUE_FUNCTIONS = ("master", "start")     # start: schaltet die Sequenz auch ein und bei 0 wieder aus
 # Bedienseite: was ein Element auslösen kann
@@ -321,13 +320,14 @@ def check_midi_key(key: str) -> str:
 
 
 def check_midi_binding(key: str, binding: MidiBinding) -> None:
-    """Passen die Funktionen zum Bedienelement? Fader regeln Helligkeit oder Tempo, Tasten lösen etwas aus."""
+    """Passen die Funktionen zum Bedienelement? Fader regeln Helligkeit oder Tempo, Tasten lösen etwas aus.
+    Ein Speed Master auf einer Taste wird im Takt eingetippt."""
     for b in binding.more:
         check_midi_binding(key, b)
     fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster", "speed")
                                                   or binding.function in MIDI_VALUE_FUNCTIONS)
             if midicraft.is_value(key) else
-            binding.kind not in MIDI_VALUE_ONLY and binding.function in CUE_FUNCTIONS)
+            binding.kind != "grandmaster" and binding.function in CUE_FUNCTIONS)
     if not fits:
         raise ValueError("Diese Funktion passt nicht zu dem Bedienelement")
 
