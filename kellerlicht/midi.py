@@ -484,6 +484,9 @@ class MidiControl:
                 except ParseError as e:
                     await self._result(key, str(e), False)
                     continue
+                if b.function == "goto":
+                    await self._press(key, seq_no, "goto", True, float(b.cue))
+                    continue
                 # Sequenz merken: Loslassen gilt ihr auch nach einem Seitenwechsel oder neuer Belegung
                 held.append((seq_no, b.function))
                 await self._press(key, seq_no, b.function, True)
@@ -493,11 +496,13 @@ class MidiControl:
                 await self._press(key, *action, False)
         await self.app.broadcast({"type": "state", "state": self.app.show.state()})
 
-    async def _press(self, key: str, seq_no: int, function: str, down: bool) -> None:
+    async def _press(self, key: str, seq_no: int, function: str, down: bool, cue: float | None = None) -> None:
         if seq_no not in self.app.show.sequences:
             return
         try:
-            msg, ok = self.app.show.press_sequence(seq_no, function, down), True
+            show = self.app.show
+            msg = show.press_sequence(seq_no, function, down) if cue is None else show.press_cue(seq_no, function, cue)
+            ok = True
         except ParseError as e:
             msg, ok = str(e), False
         if msg:
@@ -601,7 +606,8 @@ class MidiControl:
                 s = show.sequences[self._sequence(b)]
             except ParseError:
                 return midicraft.LED_OFF
-            on = on or s.flash or show.shown_cue(s) is not None
+            shown = show.shown_cue(s)
+            on = on or s.flash or (shown == float(b.cue) if b.cue else shown is not None)
         elif b.kind == "group" and int(b.ref) in show.groups:
             fixtures = set(show.groups[int(b.ref)].fixtures)
             on = on or bool(fixtures) and fixtures <= set(show.selection)

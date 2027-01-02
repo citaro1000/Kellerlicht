@@ -42,7 +42,9 @@
     if (b.kind === "grandmaster") return "Grandmaster";
     if (VALUE_FN[b.function]) return elementText({ kind: b.kind, ref: b.ref });
     // Name nur von der aktuellen Seite: der Executor gilt immer dort
-    if (hasFunction(b.kind)) return `${elementText({ kind: b.kind, ref: b.ref })} ${FN_NAMES[b.function]}`;
+    const s = b.function === "goto" && b.kind === "sequence" ? seqOf(b.ref) : null, cue = s && s.cues.find(c => String(c.number) === b.cue);
+    if (cue && cue.label) return cue.label;       // mehrere Tasten derselben Sequenz heißen wie ihre Cue
+    if (hasFunction(b.kind)) return `${elementText({ kind: b.kind, ref: b.ref })} ${b.function === "goto" ? "Cue " + b.cue : FN_NAMES[b.function]}`;
     return elementText({ kind: b.kind, ref: b.ref });
   }
 
@@ -227,6 +229,10 @@
     selected = key; dirty = false; showKey(key); mark(); buildForm();
   }
 
+  const cuesOf = (kind, ref) => {
+    const x = kind === "executor" ? execOf(ref) : null, s = seqOf(x ? x.sequence : kind === "sequence" ? ref : "");
+    return s ? s.cues.map(c => [String(c.number), `${c.number} ${c.label || ""}`]) : [];
+  };
   // Felder für eine einzelne Funktion. read() liefert sie für den Server, error() sagt, was noch fehlt.
   function actionFields(start, isReg) {
     const node = el("div", "mref"), kind = field(node, "Funktion", selectInput((isReg ? VALUE_KINDS : KINDS).map(k => [k, KIND[k]]), start.kind));
@@ -261,9 +267,20 @@
         box.append(el("small", "", "Mit Start: Aufziehen schaltet die Sequenz ein, bei 0 geht sie aus."
           + (kind.value === "executor" ? " Es gilt immer die aktuelle Seite." : "")));
       } else if (hasFunction(kind.value)) {
-        const f = field(box, "Beim Drücken", selectInput(ui.exec_functions.map(x => [x, FN_NAMES[x]]), same ? start.function : "go"));
+        const f = field(box, "Beim Drücken", selectInput(ui.exec_functions.concat("goto").map(x => [x, FN_NAMES[x]]), same ? start.function : "go"));
         fn = () => f.value;
-        box.append(el("small", "", "Temp: an, solange gedrückt. Flash: voll, solange gedrückt. Swap: wie Flash, alle anderen dunkel."
+        const cueBox = el("div", "mref"), buildCue = () => {
+          cueBox.textContent = ""; range = () => ({});
+          if (f.value !== "goto") return;
+          const opts = cuesOf(kind.value, s.value), old = same && s.value === start.ref ? start.cue : "";
+          if (old && !opts.some(o => o[0] === old)) opts.push([old, `Cue ${old} (gibt es nicht)`]);
+          if (!opts.length) { cueBox.append(el("p", "shint", "Hier gibt es noch keine Cue.")); return; }
+          const c = field(cueBox, "Cue", selectInput(opts, old || opts[0][0]));
+          range = () => ({ cue: c.value });
+        };
+        box.append(cueBox);
+        [s, f].forEach(i => i.addEventListener("change", buildCue)); buildCue();
+        box.append(el("small", "", "Goto Cue: startet immer diese Cue. Temp: an, solange gedrückt. Flash: voll, solange gedrückt. Swap: wie Flash, alle anderen dunkel."
           + (kind.value === "executor" ? " Es gilt immer die aktuelle Seite." : "")));
       }
     };

@@ -12,7 +12,7 @@
 .dtabs button.on { background:var(--tile2); border-color:var(--accent); color:var(--accent); }
 .dsize { display:grid; grid-template-columns:1fr auto auto; gap:6px; align-items:end; }
 .dsize button { height:34px; }
-.dextra { display:grid; grid-template-columns:minmax(0, 1fr) 84px 34px; grid-gap:6px; gap:6px; } .dextra button { padding:0; min-width:0; }
+.dextra { display:grid; grid-template-columns:minmax(0, 1fr) 104px 34px; grid-gap:6px; gap:6px; } .dextra .dcue { grid-column:1 / -1; } .dextra button { padding:0; min-width:0; }
 .dbody { flex:1; min-height:0; display:grid; grid-template-columns:1fr 300px; }
 .darea { position:relative; overflow:hidden; min-width:0; min-height:0; background:#000; touch-action:none; }
 .darea .pstage { position:absolute; left:0; top:0; outline:3px solid var(--line2); overflow:visible; }

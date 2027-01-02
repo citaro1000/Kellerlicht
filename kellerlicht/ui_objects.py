@@ -14,6 +14,8 @@ VIEW_MAINS = ("fixtures", "macros", "pools", "playbacks", "sheet", "grid")   # d
 BUILTIN_VIEWS = (("Fixtures", "fixtures"), ("Makros", "macros"), ("Pools", "pools"),
                  ("Playbacks", "playbacks"), ("Fixture Sheet", "sheet"), ("Selection Grid", "grid"))
 EXEC_FUNCTIONS = ("go", "goback", "off", "toggle", "temp", "flash", "swap", "top")
+CUE_FUNCTIONS = EXEC_FUNCTIONS + ("goto",)      # goto: startet eine feste Cue, nur wo eine dazu gespeichert wird
+CUE_PATTERN = r"[0-9]{1,9}(\.[0-9]{1,6})?"
 MIDI_KINDS = ("executor", "sequence", "macro", "group", "preset", "command", "grandmaster", "speed")
 MIDI_VALUE_KINDS = ("executor", "sequence", "group", "grandmaster", "speed")     # für Fader, Potis und Encoder
 MIDI_VALUE_ONLY = ("grandmaster", "speed")     # nicht für Tasten, die tippen das Tempo mit dem Befehl „SpeedMaster 1 Tap“ ein
@@ -110,6 +112,7 @@ class MidiBinding:
     label: str = ""
     low: int = SPEED_LOW          # nur bei speed: BPM ganz unten und ganz oben
     high: int = SPEED_HIGH
+    cue: str = ""                 # nur bei goto
     more: list["MidiBinding"] = field(default_factory=list)     # weitere Funktionen, der Reihe nach nach dieser
 
     def __post_init__(self) -> None:
@@ -124,8 +127,11 @@ class MidiBinding:
         pattern = {"command": r".+", "preset": r"\d+\.\d+", "grandmaster": r"", "speed": PANEL_REFS["speed"]}.get(self.kind, r"\d+")
         if not re.fullmatch(pattern, self.ref):
             raise ValueError(f"Ungültiges Objekt: {self.ref}")
-        if self.function not in EXEC_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
+        if self.function not in CUE_FUNCTIONS + MIDI_VALUE_FUNCTIONS:
             raise ValueError(f"Unbekannte Executor-Funktion: {self.function}")
+        self.cue = str(self.cue).strip() if self.function == "goto" else ""
+        if self.function == "goto" and not re.fullmatch(CUE_PATTERN, self.cue):
+            raise ValueError("Goto Cue braucht eine Cue-Nummer")
         self.low, self.high = _speed_range(self.low, self.high)
         if not isinstance(self.more, list) or len(self.more) >= MIDI_MAX_ACTIONS:
             raise ValueError(f"Höchstens {MIDI_MAX_ACTIONS} Funktionen je Taste oder Regler")
@@ -141,6 +147,8 @@ class MidiBinding:
         """Ohne den üblichen Bereich und ohne leere Liste: Sonst gälten gespeicherte Shows als geändert."""
         d = _without_usual_range(asdict(self))
         del d["more"]
+        if not self.cue:
+            del d["cue"]
         if self.more:
             d["more"] = [b.to_json() for b in self.more]
         return d
@@ -150,7 +158,7 @@ def _without_usual_range(d: dict) -> dict:
     return {k: v for k, v in d.items() if (k, v) not in (("low", SPEED_LOW), ("high", SPEED_HIGH))}
 
 
-PANEL_EXTRAS = ("off", "on", "go", "toggle")     # was ein Button zusätzlich mit anderen Sequenzen machen kann
+PANEL_EXTRAS = ("off", "on", "go", "toggle", "goto")     # was ein Button zusätzlich mit anderen Sequenzen machen kann
 
 
 @dataclass
@@ -173,7 +181,7 @@ class PanelElement:
     align: str = "center"         # nur Text
     feedback: str = ""            # Button leuchtet mit Sequenz „12“ oder nur bei deren Cue „12:3“, leer = eigene Sequenz
     extras: list[dict] = field(default_factory=list)    # Button: schaltet beim Drücken weitere Sequenzen, {"ref": "3", "function": "off"}
-    cue: str = ""                 # Button auf Sequenz mit go oder toggle: startet diese Cue, leer = der Reihe nach
+    cue: str = ""                 # Button auf Sequenz mit go, toggle oder goto: startet diese Cue, leer = der Reihe nach
     stroke: int = 0               # Strichstärke von Linie und Rechteck. Rechteck mit 0 = gefüllte Fläche
     low: int = SPEED_LOW          # Fader auf Speed Master: BPM ganz unten und ganz oben
     high: int = SPEED_HIGH
@@ -183,7 +191,7 @@ class PanelElement:
             raise ValueError(f"Unbekanntes Element: {self.kind}")
         if self.action not in PANEL_ACTIONS[self.kind]:
             raise ValueError(f"Unbekannte Funktion: {self.action}")
-        if self.function not in EXEC_FUNCTIONS:
+        if self.function not in CUE_FUNCTIONS:
             raise ValueError(f"Unbekannte Tastenfunktion: {self.function}")
         if self.align not in ("left", "center", "right"):
             raise ValueError(f"Unbekannte Ausrichtung: {self.align}")
@@ -195,11 +203,12 @@ class PanelElement:
         if self.feedback and not re.fullmatch(r"[0-9]{1,9}(:[0-9]{1,9}(\.[0-9]{1,6})?)?", self.feedback):
             raise ValueError(f"Ungültige Rückmeldung: {self.feedback}")
         self.cue = str(self.cue)
-        if self.cue and not re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,6})?", self.cue):
+        if self.cue and not re.fullmatch(CUE_PATTERN, self.cue):
             raise ValueError(f"Ungültige Cue: {self.cue}")
-        self.extras = [{"ref": str(x["ref"]), "function": str(x["function"])} for x in self.extras]
+        self.extras = [{"ref": str(x["ref"]), "function": str(x["function"]),
+                        **({"cue": str(x.get("cue", ""))} if x["function"] == "goto" else {})} for x in self.extras]
         if len(self.extras) > 50 or any(x["function"] not in PANEL_EXTRAS or not re.fullmatch(r"[0-9]{1,9}", x["ref"])
-                                        for x in self.extras):
+                                        or not re.fullmatch(CUE_PATTERN, x.get("cue", "1")) for x in self.extras):
             raise ValueError("Ungültige Zusatzfunktion")
         if self.color and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
             raise ValueError(f"Ungültige Farbe: {self.color}")
@@ -211,7 +220,7 @@ class PanelElement:
     @property
     def start_cue(self) -> Optional[float]:
         """Feste Cue, die der Button startet."""
-        fixed = self.kind == "button" and self.action == "sequence" and self.function in ("go", "toggle")
+        fixed = self.kind == "button" and self.action == "sequence" and self.function in ("go", "toggle", "goto")
         return float(self.cue) if fixed and self.cue else None
 
 
@@ -292,7 +301,7 @@ def check_midi_binding(key: str, binding: MidiBinding) -> None:
     fits = (binding.kind in MIDI_VALUE_KINDS and (binding.kind in ("group", "grandmaster", "speed")
                                                   or binding.function in MIDI_VALUE_FUNCTIONS)
             if midicraft.is_value(key) else
-            binding.kind not in MIDI_VALUE_ONLY and binding.function in EXEC_FUNCTIONS)
+            binding.kind not in MIDI_VALUE_ONLY and binding.function in CUE_FUNCTIONS)
     if not fits:
         raise ValueError("Diese Funktion passt nicht zu dem Bedienelement")
 

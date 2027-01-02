@@ -12,7 +12,7 @@ const COLORS = ["", "#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#1abc9c", "#349
 const KIND_NAMES = { group: "Gruppe", preset: "Preset", macro: "Makro", command: "Befehl",
                      executor: "Executor-Taste", sequence: "Sequenz (Go)", speed: "Tempo eintippen (BPM)", label: "Beschriftung" };
 const FN_NAMES = { go: "Go+", goback: "Go−", off: "Off", toggle: "Toggle", temp: "Temp",
-                   flash: "Flash", swap: "Swap", top: "Top" };
+                   flash: "Flash", swap: "Swap", top: "Top", goto: "Goto Cue" };
 
 let ws, state = null, ui = { layouts: [], views: [], macros: [], exec_functions: [] };
 const startView = new URLSearchParams(location.search).get("view") || localStorage.getItem("kl.view");

@@ -1122,7 +1122,7 @@ class Show:
         return msg
 
     def press_cue(self, seq_no: int, fn: str, cue: float) -> str:
-        """Taste mit fester Cue: go startet sie, toggle schaltet die Sequenz aus, wenn sie schon läuft."""
+        """Taste mit fester Cue: go und goto starten sie, toggle schaltet die Sequenz aus, wenn sie schon läuft."""
         return self.choose_cue(seq_no, None if fn == "toggle" and self.shown_cue(self.seq(seq_no)) == cue else cue)
 
     def press_solo(self, seq_no: int, fn: str, others: set[int], cue: Optional[float] = None) -> Optional[str]:
