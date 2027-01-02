@@ -308,6 +308,8 @@ stehen auch unter **Hilfe**. Die Schrift ist Barlow (SIL Open Font License, `kel
   Flash, Swap und Temp wirken, solange die Taste gedrückt ist. Executor gelten immer für die aktuelle Seite.
 - **Mehrere Funktionen:** *+ Weitere Funktion* hängt bis zu 20 Funktionen an dieselbe Taste, sie laufen der Reihe nach
   (z. B. Gruppe, dann Preset). Auch ein Fader oder Poti kann so mehreres zugleich regeln. Die Farbe richtet sich nach der ersten.
+- **Kopieren:** *Kopieren* merkt sich alle Funktionen samt Beschriftung, *Einfügen* legt sie auf beliebig viele andere Tasten,
+  auch auf ein anderes Gerät (am Rechner Strg+C und Strg+V). Tasten gehen nur auf Tasten, Regler nur auf Regler.
 - **Oktaven:** Belegt wird die Note. Mit OCTAVE −/+ am Keyboard erreicht man deshalb weitere, eigene Belegungen.
   Das Bild folgt der zuletzt gedrückten Taste.
 - **Knöpfe:** SUSTAIN lässt sich belegen (Controller 64). ARP, TAP TEMPO, PROGRAM und OCTAVE steuern nur das Keyboard
